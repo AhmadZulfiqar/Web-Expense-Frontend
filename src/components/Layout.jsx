@@ -66,10 +66,9 @@ export default function Layout({ children }) {
               to={to}
               end={end}
               className={({ isActive }) =>
-                `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors ${
-                  isActive
-                    ? 'bg-indigo-50 text-indigo-700'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors ${isActive
+                  ? 'bg-indigo-50 text-indigo-700'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                 }`
               }
             >
@@ -127,32 +126,67 @@ export default function Layout({ children }) {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 min-w-0 md:pl-64 pb-24 md:pb-8">
+      <main className="flex-1 min-w-0 md:pl-64 pb-28 md:pb-8">
         <div className="max-w-6xl mx-auto p-4 sm:p-6 lg:p-8">
           {children ?? <Outlet />}
         </div>
       </main>
 
-      {/* Mobile Bottom Navigation */}
+      {/* Mobile Floating Bottom Navigation */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 flex items-center justify-around h-16 px-2"
+        className="md:hidden fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 pointer-events-none"
       >
-        {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
-          <NavLink
-            key={to}
-            to={to}
-            end={end}
-            className={({ isActive }) =>
-              `flex flex-col items-center justify-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-medium transition-colors ${
-                isActive ? 'text-indigo-600' : 'text-slate-500 hover:text-slate-900'
-              }`
-            }
+        {/* Mobile Floating Bottom Navigation */}
+        <div className="md:hidden fixed inset-x-0 bottom-0 z-30 pointer-events-none bg-gradient-to-t from-slate-50 via-slate-50/90 to-transparent pt-6 pb-[max(0.75rem,env(safe-area-inset-bottom))] px-3.5">
+          <nav
+            aria-label="Mobile navigation"
+            className="pointer-events-auto max-w-md mx-auto bg-white/95 backdrop-blur-xl border border-slate-200/80 rounded-3xl shadow-[0_8px_30px_rgb(15,23,42,0.12)] ring-1 ring-slate-900/5 px-2 py-1.5"
           >
-            <Icon className="w-5 h-5" />
-            <span>{label}</span>
-          </NavLink>
-        ))}
+            <div className="grid grid-cols-4 gap-1">
+              {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
+                <NavLink
+                  key={to}
+                  to={to}
+                  end={end}
+                  className={({ isActive }) =>
+                    `group relative flex flex-col items-center justify-center py-1.5 rounded-2xl transition-all duration-200 active:scale-95 ${isActive
+                      ? 'text-indigo-600'
+                      : 'text-slate-400 hover:text-slate-700'
+                    }`
+                  }
+                >
+                  {({ isActive }) => (
+                    <>
+                      {/* Active Icon Pill */}
+                      <span
+                        className={`flex items-center justify-center w-12 h-8 rounded-full transition-all duration-200 ${isActive
+                          ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
+                          : 'bg-transparent group-hover:bg-slate-100'
+                          }`}
+                      >
+                        <Icon
+                          className="w-[19px] h-[19px]"
+                          strokeWidth={isActive ? 2.3 : 1.9}
+                        />
+                      </span>
+
+                      {/* Label */}
+                      <span
+                        className={`mt-1 text-[11px] leading-none tracking-tight transition-colors ${isActive
+                          ? 'font-bold text-indigo-700'
+                          : 'font-medium text-slate-500'
+                          }`}
+                      >
+                        {label}
+                      </span>
+                    </>
+                  )}
+                </NavLink>
+              ))}
+            </div>
+          </nav>
+        </div>
       </nav>
     </div>
   );
