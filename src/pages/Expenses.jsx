@@ -1,0 +1,541 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Plus,
+  Search,
+  Trash2,
+  SquarePen,
+  ReceiptText,
+  X,
+  SlidersHorizontal,
+  Download,
+} from 'lucide-react';
+import CategoryIcon from '../components/CategoryIcon';
+import LoadingSpinner from '../components/LoadingSpinner';
+import { useExpense } from '../context/ExpenseContext';
+
+const formatDateShort = (val) => (val ? String(val).split('T')[0] : '');
+
+export default function Expenses() {
+  const {
+    dataLoading,
+    accounts,
+    expenses,
+    addExpense,
+    updateExpense,
+    deleteExpense,
+    refreshExpenses,
+    getSourceName,
+    categories,
+    formatCurrency,
+  } = useExpense();
+
+  const [search, setSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('ALL');
+  const [accountFilter, setAccountFilter] = useState('ALL');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+
+  const [showModal, setShowModal] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [description, setDescription] = useState('');
+  const [amount, setAmount] = useState('');
+  const [category, setCategory] = useState(categories[0]);
+  const [accountId, setAccountId] = useState('');
+  const [date, setDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [formError, setFormError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
+
+  const filterKey = `${startDate}|${endDate}|${accountFilter}|${categoryFilter}`;
+  const [loadedKey, setLoadedKey] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    refreshExpenses({
+      startDate,
+      endDate,
+      accountId: accountFilter,
+      category: categoryFilter,
+    })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadedKey(filterKey);
+      });
+    return () => {
+      active = false;
+    };
+  }, [startDate, endDate, accountFilter, categoryFilter, filterKey, refreshExpenses]);
+
+  const listLoading = dataLoading || loadedKey !== filterKey;
+
+  const visibleExpenses = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    if (!query) return expenses;
+    return expenses.filter(
+      (exp) =>
+        (exp.description || '').toLowerCase().includes(query) ||
+        (exp.category || '').toLowerCase().includes(query)
+    );
+  }, [expenses, search]);
+
+  const filteredTotal = useMemo(
+    () => visibleExpenses.reduce((sum, exp) => sum + Number(exp.amount || 0), 0),
+    [visibleExpenses]
+  );
+
+  const openAddModal = () => {
+    setEditingId(null);
+    setDescription('');
+    setAmount('');
+    setCategory(categories[0]);
+    setAccountId(accounts[0]?._id || '');
+    setDate(new Date().toISOString().split('T')[0]);
+    setFormError('');
+    setShowModal(true);
+  };
+
+  const openEditModal = (exp) => {
+    setEditingId(exp._id);
+    setDescription(exp.description || '');
+    setAmount(String(exp.amount));
+    setCategory(exp.category || categories[0]);
+    setAccountId(
+      typeof exp.accountId === 'object' ? exp.accountId?._id : exp.accountId || ''
+    );
+    setDate(formatDateShort(exp.date));
+    setFormError('');
+    setShowModal(true);
+  };
+
+  const handleSaveExpense = async (e) => {
+    e.preventDefault();
+    setFormError('');
+
+    const chosenAccountId = accountId || accounts[0]?._id;
+    if (!chosenAccountId) {
+      setFormError('Please create an account first.');
+      return;
+    }
+
+    setSubmitting(true);
+    const payload = {
+      accountId: chosenAccountId,
+      amount,
+      category,
+      description,
+      date,
+    };
+
+    const res = editingId
+      ? await updateExpense(editingId, payload)
+      : await addExpense(payload);
+    setSubmitting(false);
+
+    if (!res.ok) {
+      setFormError(res.error);
+      return;
+    }
+
+    setShowModal(false);
+  };
+
+  const handleDeleteExpense = async (id) => {
+    setDeletingId(id);
+    await deleteExpense(id);
+    setDeletingId(null);
+  };
+
+  const handleExportCsv = () => {
+    if (visibleExpenses.length === 0) return;
+    const escapeCell = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+    const rows = [
+      ['Date', 'Description', 'Category', 'Account', 'Amount (PKR)'],
+      ...visibleExpenses.map((exp) => [
+        formatDateShort(exp.date),
+        exp.description || exp.category,
+        exp.category,
+        getSourceName(exp.accountId),
+        exp.amount,
+      ]),
+    ];
+    const csv = rows.map((row) => row.map(escapeCell).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `expenses-${new Date().toISOString().split('T')[0]}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="space-y-5 sm:space-y-6">
+      {/* Header */}
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+            Expenses
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5 truncate">
+            Log, edit, and filter expenses synced with your accounts.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={visibleExpenses.length === 0}
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-700 text-xs sm:text-sm font-medium transition-colors cursor-pointer"
+          >
+            <Download className="w-4 h-4" />
+            <span className="hidden sm:inline">Export CSV</span>
+          </button>
+          <button
+            type="button"
+            onClick={openAddModal}
+            className="inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3.5 sm:px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-medium shadow-sm transition-colors cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Add Expense</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Filters Bar */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-4 space-y-3">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3">
+          <div className="relative col-span-2 lg:col-span-1">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search description..."
+              className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+
+          <select
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          >
+            <option value="ALL">All Categories</option>
+            {categories.map((cat) => (
+              <option key={cat} value={cat}>
+                {cat}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={accountFilter}
+            onChange={(e) => setAccountFilter(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          >
+            <option value="ALL">All Accounts</option>
+            {accounts.map((acc) => (
+              <option key={acc._id} value={acc._id}>
+                {acc.name}
+              </option>
+            ))}
+          </select>
+
+          <input
+            type="date"
+            value={startDate}
+            onChange={(e) => setStartDate(e.target.value)}
+            aria-label="Start date"
+            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+
+          <input
+            type="date"
+            value={endDate}
+            onChange={(e) => setEndDate(e.target.value)}
+            aria-label="End date"
+            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 pt-1">
+          <span className="inline-flex items-center gap-1.5">
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            Showing {visibleExpenses.length} expenses
+          </span>
+          <span className="font-semibold text-slate-800 tabular-nums">
+            Filtered Total: {formatCurrency(filteredTotal)}
+          </span>
+        </div>
+      </div>
+
+      {/* Expense List */}
+      {listLoading ? (
+        <LoadingSpinner
+          label="Loading expenses..."
+          sublabel="Fetching transactions from server"
+        />
+      ) : visibleExpenses.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-12 text-center">
+          <ReceiptText className="w-10 h-10 text-slate-300 mx-auto mb-2" />
+          <p className="text-sm font-medium text-slate-700">No expenses found</p>
+          <p className="text-xs text-slate-500 mt-1">
+            Try clearing your filters or log a new expense.
+          </p>
+        </div>
+      ) : (
+        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
+          {/* Desktop Table */}
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <th className="py-3.5 px-5">Description</th>
+                  <th className="py-3.5 px-4">Category</th>
+                  <th className="py-3.5 px-4">Account</th>
+                  <th className="py-3.5 px-4">Date</th>
+                  <th className="py-3.5 px-4 text-right">Amount</th>
+                  <th className="py-3.5 px-5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-sm">
+                {visibleExpenses.map((exp) => (
+                  <tr key={exp._id} className="hover:bg-slate-50/70 transition-colors">
+                    <td className="py-3.5 px-5 font-medium text-slate-900">
+                      <div className="flex items-center gap-3">
+                        <CategoryIcon category={exp.category} size="sm" />
+                        <span>{exp.description || exp.category}</span>
+                      </div>
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <span className="inline-flex px-2.5 py-1 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700">
+                        {exp.category}
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-4 text-slate-600">
+                      {getSourceName(exp.accountId)}
+                    </td>
+                    <td className="py-3.5 px-4 text-slate-500">
+                      {formatDateShort(exp.date)}
+                    </td>
+                    <td className="py-3.5 px-4 text-right font-semibold text-rose-600 tabular-nums">
+                      -{formatCurrency(exp.amount)}
+                    </td>
+                    <td className="py-3.5 px-5 text-right">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(exp)}
+                          title="Edit expense"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors cursor-pointer"
+                        >
+                          <SquarePen className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteExpense(exp._id)}
+                          disabled={deletingId === exp._id}
+                          title="Delete & refund balance"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-60 transition-colors cursor-pointer"
+                        >
+                          {deletingId === exp._id ? (
+                            <LoadingSpinner variant="inline" />
+                          ) : (
+                            <Trash2 className="w-4 h-4" />
+                          )}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Mobile Cards */}
+          <div className="md:hidden divide-y divide-slate-100">
+            {visibleExpenses.map((exp) => (
+              <div key={exp._id} className="p-4 flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0">
+                  <CategoryIcon category={exp.category} />
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-900 truncate">
+                      {exp.description || exp.category}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                      <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-indigo-50 text-indigo-700">
+                        {exp.category}
+                      </span>
+                      <span className="text-xs text-slate-500">
+                        {getSourceName(exp.accountId)} &middot; {formatDateShort(exp.date)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span className="text-sm font-semibold text-rose-600 tabular-nums">
+                    -{formatCurrency(exp.amount)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(exp)}
+                    aria-label="Edit expense"
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 cursor-pointer"
+                  >
+                    <SquarePen className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteExpense(exp._id)}
+                    disabled={deletingId === exp._id}
+                    aria-label="Delete expense"
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-60 cursor-pointer"
+                  >
+                    {deletingId === exp._id ? (
+                      <LoadingSpinner variant="inline" />
+                    ) : (
+                      <Trash2 className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Add / Edit Expense Modal */}
+      {showModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-white rounded-t-3xl sm:rounded-2xl shadow-xl border border-slate-200 p-5 sm:p-6">
+            <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto mb-3 sm:hidden" />
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-semibold text-slate-900">
+                {editingId ? 'Edit Expense' : 'New Expense'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowModal(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {formError && (
+              <div className="mb-3 px-3 py-2 rounded-xl bg-rose-50 text-rose-700 text-xs">
+                {formError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveExpense} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Description
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="e.g., Supermarket"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Amount (PKR)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    required
+                    value={amount}
+                    onChange={(e) => setAmount(e.target.value)}
+                    placeholder="0"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Date
+                  </label>
+                  <input
+                    type="date"
+                    value={date}
+                    onChange={(e) => setDate(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Category
+                  </label>
+                  <select
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  >
+                    {categories.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Account
+                  </label>
+                  <select
+                    value={accountId}
+                    onChange={(e) => setAccountId(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  >
+                    {accounts.map((acc) => (
+                      <option key={acc._id} value={acc._id}>
+                        {acc.name} ({formatCurrency(acc.balance)})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="pt-2 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowModal(false)}
+                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white cursor-pointer"
+                >
+                  {submitting && <LoadingSpinner variant="inline" />}
+                  <span>
+                    {submitting
+                      ? 'Saving...'
+                      : editingId
+                        ? 'Save Changes'
+                        : 'Add Expense'}
+                  </span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

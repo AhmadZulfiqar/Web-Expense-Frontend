@@ -1,0 +1,419 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
+
+const ExpenseContext = createContext(null);
+
+const rawEnvUrl = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
+const API_URL = rawEnvUrl
+  ? rawEnvUrl.endsWith('/api')
+    ? rawEnvUrl
+    : `${rawEnvUrl}/api`
+  : `http://${window.location.hostname || 'localhost'}:5000/api`;
+const TOKEN_KEY = 'expense_tracker_token';
+
+const EXPENSE_CATEGORIES = [
+  'Food & Dining',
+  'Fuel',
+  'Bills',
+  'Shopping',
+  'Transport',
+  'Entertainment',
+  'Health',
+  'Personal',
+  'General',
+];
+
+const ACCOUNT_TYPES = [
+  { label: 'Bank Account', value: 'BANK' },
+  { label: 'Digital Wallet (EasyPaisa / JazzCash)', value: 'WALLET' },
+  { label: 'Physical Cash', value: 'CASH' },
+];
+
+const ACCOUNT_COLORS = [
+  { name: 'Indigo', value: '#4f46e5' },
+  { name: 'Emerald', value: '#10b981' },
+  { name: 'Sky', value: '#0ea5e9' },
+  { name: 'Amber', value: '#f59e0b' },
+  { name: 'Rose', value: '#f43f5e' },
+  { name: 'Violet', value: '#8b5cf6' },
+];
+
+const roundCurrency = (num) => Math.round((Number(num) + Number.EPSILON) * 100) / 100;
+
+const formatCurrency = (amount) => {
+  const num = Number(amount || 0);
+  const hasDecimals = Math.abs(num % 1) > 0.001;
+  return new Intl.NumberFormat('en-PK', {
+    style: 'currency',
+    currency: 'PKR',
+    currencyDisplay: 'code',
+    minimumFractionDigits: hasDecimals ? 2 : 0,
+    maximumFractionDigits: 2,
+  }).format(num);
+};
+
+async function apiRequest(path, { method = 'GET', body, token } = {}) {
+  const authToken = token ?? localStorage.getItem(TOKEN_KEY);
+  const headers = { 'Content-Type': 'application/json' };
+  if (authToken) {
+    headers.Authorization = `Bearer ${authToken}`;
+  }
+
+  const res = await fetch(`${API_URL}${path}`, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.message || `Request failed (${res.status})`);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+export function ExpenseProvider({ children }) {
+  const [user, setUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(() =>
+    Boolean(localStorage.getItem(TOKEN_KEY))
+  );
+  const [accounts, setAccounts] = useState([]);
+  const [netTotal, setNetTotal] = useState(0);
+  const [accountTransactions, setAccountTransactions] = useState([]);
+  const [expenses, setExpenses] = useState([]);
+  const [dataLoading, setDataLoading] = useState(false);
+
+  const clearSession = useCallback(() => {
+    localStorage.removeItem(TOKEN_KEY);
+    setUser(null);
+    setAccounts([]);
+    setNetTotal(0);
+    setAccountTransactions([]);
+    setExpenses([]);
+  }, []);
+
+  const refreshAccounts = useCallback(async () => {
+    const data = await apiRequest('/accounts');
+    setAccounts(data.accounts || []);
+    setNetTotal(Number(data.netTotal || 0));
+    return data;
+  }, []);
+
+  const refreshAccountTransactions = useCallback(async () => {
+    const data = await apiRequest('/accounts/transactions');
+    setAccountTransactions(data.transactions || []);
+    return data;
+  }, []);
+
+  const refreshExpenses = useCallback(async (filters = {}) => {
+    const params = new URLSearchParams();
+    if (filters.startDate) params.set('startDate', filters.startDate);
+    if (filters.endDate) params.set('endDate', filters.endDate);
+    if (filters.accountId && filters.accountId !== 'ALL') {
+      params.set('accountId', filters.accountId);
+    }
+    if (filters.category && filters.category !== 'ALL') {
+      params.set('category', filters.category);
+    }
+
+    const qs = params.toString();
+    const data = await apiRequest(`/expenses${qs ? `?${qs}` : ''}`);
+    setExpenses(data.expenses || []);
+    return data;
+  }, []);
+
+  const loadAllData = useCallback(async () => {
+    setDataLoading(true);
+    try {
+      await Promise.all([
+        refreshAccounts(),
+        refreshAccountTransactions(),
+        refreshExpenses(),
+      ]);
+    } finally {
+      setDataLoading(false);
+    }
+  }, [refreshAccounts, refreshAccountTransactions, refreshExpenses]);
+
+  useEffect(() => {
+    let active = true;
+    const token = localStorage.getItem(TOKEN_KEY);
+
+    if (!token) {
+      return;
+    }
+
+    (async () => {
+      try {
+        const meData = await apiRequest('/auth/me', { token });
+        if (!active) return;
+        setUser(meData.user);
+        await loadAllData();
+      } catch {
+        if (active) clearSession();
+      } finally {
+        if (active) setAuthLoading(false);
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [clearSession, loadAllData]);
+
+  const register = async ({ name, email, password }) => {
+    try {
+      const data = await apiRequest('/auth/register', {
+        method: 'POST',
+        body: { name, email, password },
+      });
+      localStorage.setItem(TOKEN_KEY, data.token);
+      setUser(data.user);
+      await loadAllData();
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+  };
+
+  const login = async ({ email, password }) => {
+    try {
+      const data = await apiRequest('/auth/login', {
+        method: 'POST',
+        body: { email, password },
+      });
+      localStorage.setItem(TOKEN_KEY, data.token);
+      setUser(data.user);
+      await loadAllData();
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+  };
+
+  const logout = () => {
+    clearSession();
+  };
+
+  const createAccount = async ({ name, type, balance, color }) => {
+    try {
+      await apiRequest('/accounts', {
+        method: 'POST',
+        body: { name, type, balance: Number(balance || 0), color },
+      });
+      await refreshAccounts();
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+  };
+
+  const depositToAccount = async (accountId, { amount, description, category, date }) => {
+    try {
+      await apiRequest(`/accounts/${accountId}/deposit`, {
+        method: 'POST',
+        body: { amount: Number(amount), description, category, date },
+      });
+      await Promise.all([refreshAccounts(), refreshAccountTransactions()]);
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+  };
+
+  const withdrawFromAccount = async (accountId, { amount, description, category, date }) => {
+    try {
+      await apiRequest(`/accounts/${accountId}/withdraw`, {
+        method: 'POST',
+        body: { amount: Number(amount), description, category, date },
+      });
+      await Promise.all([refreshAccounts(), refreshAccountTransactions()]);
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+  };
+
+  const transferFunds = async ({ fromAccountId, toAccountId, amount, description, date }) => {
+    try {
+      await apiRequest('/accounts/transfer', {
+        method: 'POST',
+        body: {
+          fromAccountId,
+          toAccountId,
+          amount: Number(amount),
+          description,
+          date,
+        },
+      });
+      await Promise.all([refreshAccounts(), refreshAccountTransactions()]);
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+  };
+
+  const deleteAccount = async (accountId) => {
+    try {
+      await apiRequest(`/accounts/${accountId}`, { method: 'DELETE' });
+      await refreshAccounts();
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+  };
+
+  const addExpense = async ({ accountId, amount, category, description, date }) => {
+    try {
+      const data = await apiRequest('/expenses', {
+        method: 'POST',
+        body: {
+          accountId,
+          amount: Number(amount),
+          category,
+          description,
+          date,
+        },
+      });
+      await Promise.all([refreshAccounts(), refreshExpenses()]);
+      return { ok: true, expense: data.expense };
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+  };
+
+  const updateExpense = async (id, { accountId, amount, category, description, date }) => {
+    try {
+      const data = await apiRequest(`/expenses/${id}`, {
+        method: 'PUT',
+        body: {
+          accountId,
+          amount: Number(amount),
+          category,
+          description,
+          date,
+        },
+      });
+      await Promise.all([refreshAccounts(), refreshExpenses()]);
+      return { ok: true, expense: data.expense };
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+  };
+
+  const deleteExpense = async (id) => {
+    try {
+      await apiRequest(`/expenses/${id}`, { method: 'DELETE' });
+      await Promise.all([refreshAccounts(), refreshExpenses()]);
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+  };
+
+  const fetchAnalyticsSummary = useCallback(async (period = 'monthly') => {
+    return apiRequest(`/analytics/summary?period=${encodeURIComponent(period)}`);
+  }, []);
+
+  const derived = useMemo(() => {
+    const cash = roundCurrency(
+      accounts
+        .filter((acc) => acc.type === 'CASH')
+        .reduce((sum, acc) => sum + Number(acc.balance || 0), 0)
+    );
+    const wallets = accounts.filter((acc) => acc.type !== 'CASH');
+    const totalWalletBalance = roundCurrency(
+      wallets.reduce((sum, acc) => sum + Number(acc.balance || 0), 0)
+    );
+    const totalBalance = roundCurrency(netTotal);
+    const totalSpent = roundCurrency(
+      expenses.reduce((sum, exp) => sum + Number(exp.amount || 0), 0)
+    );
+
+    const now = new Date();
+    const currentMonthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const thisMonthSpent = roundCurrency(
+      expenses
+        .filter((exp) => String(exp.date || '').startsWith(currentMonthPrefix))
+        .reduce((sum, exp) => sum + Number(exp.amount || 0), 0)
+    );
+
+    const categoryMap = {};
+    for (const exp of expenses) {
+      const cat = exp.category || 'General';
+      categoryMap[cat] = roundCurrency((categoryMap[cat] || 0) + Number(exp.amount || 0));
+    }
+
+    const categoryTotals = Object.entries(categoryMap)
+      .map(([name, value]) => ({ name, value }))
+      .sort((a, b) => b.value - a.value);
+
+    const getSourceName = (accountField) => {
+      if (!accountField) return 'Unknown Account';
+      if (typeof accountField === 'object' && accountField.name) {
+        return accountField.name;
+      }
+      const match = accounts.find((a) => a._id === accountField);
+      return match?.name || 'Removed Account';
+    };
+
+    return {
+      cash,
+      wallets,
+      totalWalletBalance,
+      totalBalance,
+      totalSpent,
+      thisMonthSpent,
+      categoryTotals,
+      getSourceName,
+    };
+  }, [accounts, netTotal, expenses]);
+
+  const value = {
+    user,
+    authLoading,
+    dataLoading,
+    accounts,
+    accountTransactions,
+    expenses,
+    categories: EXPENSE_CATEGORIES,
+    accountTypes: ACCOUNT_TYPES,
+    accountColors: ACCOUNT_COLORS,
+    formatCurrency,
+    ...derived,
+    register,
+    login,
+    logout,
+    refreshAccounts,
+    refreshAccountTransactions,
+    refreshExpenses,
+    createAccount,
+    depositToAccount,
+    withdrawFromAccount,
+    transferFunds,
+    deleteAccount,
+    addExpense,
+    updateExpense,
+    deleteExpense,
+    fetchAnalyticsSummary,
+  };
+
+  return <ExpenseContext.Provider value={value}>{children}</ExpenseContext.Provider>;
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function useExpense() {
+  const ctx = useContext(ExpenseContext);
+  if (!ctx) {
+    throw new Error('useExpense must be used within an ExpenseProvider');
+  }
+  return ctx;
+}
