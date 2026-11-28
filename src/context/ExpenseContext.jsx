@@ -89,6 +89,11 @@ export function ExpenseProvider({ children }) {
   const [netTotal, setNetTotal] = useState(0);
   const [accountTransactions, setAccountTransactions] = useState([]);
   const [expenses, setExpenses] = useState([]);
+  const [loans, setLoans] = useState([]);
+  const [loanSummary, setLoanSummary] = useState({
+    totalToReceive: 0,
+    totalToPay: 0,
+  });
   const [budgetSummary, setBudgetSummary] = useState({
     monthlyAllowance: 4000,
     monthlyTotal: 0,
@@ -107,6 +112,8 @@ export function ExpenseProvider({ children }) {
     setNetTotal(0);
     setAccountTransactions([]);
     setExpenses([]);
+    setLoans([]);
+    setLoanSummary({ totalToReceive: 0, totalToPay: 0 });
     setBudgetSummary({
       monthlyAllowance: 4000,
       monthlyTotal: 0,
@@ -139,6 +146,13 @@ export function ExpenseProvider({ children }) {
     return data;
   }, []);
 
+  const refreshLoans = useCallback(async () => {
+    const data = await apiRequest('/loans');
+    setLoans(data.loans || []);
+    setLoanSummary(data.summary || { totalToReceive: 0, totalToPay: 0 });
+    return data;
+  }, []);
+
   const refreshExpenses = useCallback(async (filters = {}) => {
     const params = new URLSearchParams();
     if (filters.startDate) params.set('startDate', filters.startDate);
@@ -164,11 +178,18 @@ export function ExpenseProvider({ children }) {
         refreshAccountTransactions(),
         refreshExpenses(),
         refreshBudgetSummary(),
+        refreshLoans(),
       ]);
     } finally {
       setDataLoading(false);
     }
-  }, [refreshAccounts, refreshAccountTransactions, refreshExpenses, refreshBudgetSummary]);
+  }, [
+    refreshAccounts,
+    refreshAccountTransactions,
+    refreshExpenses,
+    refreshBudgetSummary,
+    refreshLoans,
+  ]);
 
   useEffect(() => {
     let active = true;
@@ -422,6 +443,73 @@ export function ExpenseProvider({ children }) {
     return apiRequest(`/analytics/summary?period=${encodeURIComponent(period)}`);
   }, []);
 
+  const createLoan = async ({
+    type,
+    personName,
+    amount,
+    walletId,
+    fundSource = 'allowance',
+    date,
+    note,
+  }) => {
+    try {
+      const data = await apiRequest('/loans', {
+        method: 'POST',
+        body: {
+          type,
+          personName,
+          amount: Number(amount),
+          walletId: walletId || null,
+          fundSource,
+          date,
+          note,
+        },
+      });
+      await Promise.all([
+        refreshAccounts(),
+        refreshAccountTransactions(),
+        refreshBudgetSummary(),
+        refreshLoans(),
+      ]);
+      return { ok: true, loan: data.loan };
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+  };
+
+  const repayLoan = async (loanId, { amount, walletId, date, note }) => {
+    try {
+      const data = await apiRequest(`/loans/${loanId}/repay`, {
+        method: 'POST',
+        body: {
+          amount: Number(amount),
+          walletId: walletId || null,
+          date,
+          note,
+        },
+      });
+      await Promise.all([
+        refreshAccounts(),
+        refreshAccountTransactions(),
+        refreshBudgetSummary(),
+        refreshLoans(),
+      ]);
+      return { ok: true, loan: data.loan };
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+  };
+
+  const deleteLoan = async (loanId) => {
+    try {
+      await apiRequest(`/loans/${loanId}`, { method: 'DELETE' });
+      await refreshLoans();
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+  };
+
   const derived = useMemo(() => {
     const cash = roundCurrency(
       accounts
@@ -483,6 +571,8 @@ export function ExpenseProvider({ children }) {
     accounts,
     accountTransactions,
     expenses,
+    loans,
+    loanSummary,
     budgetSummary,
     categories: EXPENSE_CATEGORIES,
     accountTypes: ACCOUNT_TYPES,
@@ -496,6 +586,7 @@ export function ExpenseProvider({ children }) {
     refreshAccountTransactions,
     refreshExpenses,
     refreshBudgetSummary,
+    refreshLoans,
     createAccount,
     depositToAccount,
     withdrawFromAccount,
@@ -504,6 +595,9 @@ export function ExpenseProvider({ children }) {
     addExpense,
     updateExpense,
     deleteExpense,
+    createLoan,
+    repayLoan,
+    deleteLoan,
     saveBudgetSetup,
     updateMonthlyAllowance,
     fetchAnalyticsSummary,

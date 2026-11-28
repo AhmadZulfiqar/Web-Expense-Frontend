@@ -5,6 +5,7 @@ import { useExpense } from './context/ExpenseContext';
 import Analytics from './pages/Analytics';
 import Dashboard from './pages/Dashboard';
 import Expenses from './pages/Expenses';
+import Loans from './pages/Loans';
 import Login from './pages/Login';
 import Wallets from './pages/Wallets';
 
@@ -45,6 +46,7 @@ export default function App() {
         <Route path="/" element={<Dashboard />} />
         <Route path="/wallets" element={<Wallets />} />
         <Route path="/expenses" element={<Expenses />} />
+        <Route path="/loans" element={<Loans />} />
         <Route path="/analytics" element={<Analytics />} />
       </Route>
 

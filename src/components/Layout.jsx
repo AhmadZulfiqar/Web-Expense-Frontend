@@ -3,6 +3,7 @@ import {
   LayoutGrid,
   Wallet,
   ReceiptText,
+  HandCoins,
   ChartNoAxesCombined,
   LogOut,
   WalletCards,
@@ -13,6 +14,7 @@ const NAV_ITEMS = [
   { to: '/', label: 'Dashboard', icon: LayoutGrid, end: true },
   { to: '/wallets', label: 'Wallets', icon: Wallet },
   { to: '/expenses', label: 'Expenses', icon: ReceiptText },
+  { to: '/loans', label: 'Loans', icon: HandCoins },
   { to: '/analytics', label: 'Analytics', icon: ChartNoAxesCombined },
 ];
 
@@ -143,7 +145,7 @@ export default function Layout({ children }) {
             aria-label="Mobile navigation"
             className="pointer-events-auto max-w-md mx-auto bg-white/95 backdrop-blur-xl border border-slate-200/80 rounded-3xl shadow-[0_8px_30px_rgb(15,23,42,0.12)] ring-1 ring-slate-900/5 px-2 py-1.5"
           >
-            <div className="grid grid-cols-4 gap-1">
+            <div className="grid grid-cols-5 gap-1">
               {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
                 <NavLink
                   key={to}
@@ -160,7 +162,7 @@ export default function Layout({ children }) {
                     <>
                       {/* Active Icon Pill */}
                       <span
-                        className={`flex items-center justify-center w-12 h-8 rounded-full transition-all duration-200 ${isActive
+                        className={`flex items-center justify-center w-11 h-8 rounded-full transition-all duration-200 ${isActive
                           ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
                           : 'bg-transparent group-hover:bg-slate-100'
                           }`}
