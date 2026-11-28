@@ -89,6 +89,15 @@ export function ExpenseProvider({ children }) {
   const [netTotal, setNetTotal] = useState(0);
   const [accountTransactions, setAccountTransactions] = useState([]);
   const [expenses, setExpenses] = useState([]);
+  const [budgetSummary, setBudgetSummary] = useState({
+    monthlyAllowance: 4000,
+    monthlyTotal: 0,
+    monthlySpent: 0,
+    monthlyLeft: 0,
+    realSavings: 0,
+    previousSavings: 0,
+    currentMonthOpeningAllowance: 0,
+  });
   const [dataLoading, setDataLoading] = useState(false);
 
   const clearSession = useCallback(() => {
@@ -98,6 +107,15 @@ export function ExpenseProvider({ children }) {
     setNetTotal(0);
     setAccountTransactions([]);
     setExpenses([]);
+    setBudgetSummary({
+      monthlyAllowance: 4000,
+      monthlyTotal: 0,
+      monthlySpent: 0,
+      monthlyLeft: 0,
+      realSavings: 0,
+      previousSavings: 0,
+      currentMonthOpeningAllowance: 0,
+    });
   }, []);
 
   const refreshAccounts = useCallback(async () => {
@@ -110,6 +128,14 @@ export function ExpenseProvider({ children }) {
   const refreshAccountTransactions = useCallback(async () => {
     const data = await apiRequest('/accounts/transactions');
     setAccountTransactions(data.transactions || []);
+    return data;
+  }, []);
+
+  const refreshBudgetSummary = useCallback(async () => {
+    const data = await apiRequest('/analytics/budget');
+    if (data.budgetSummary) {
+      setBudgetSummary(data.budgetSummary);
+    }
     return data;
   }, []);
 
@@ -133,15 +159,16 @@ export function ExpenseProvider({ children }) {
   const loadAllData = useCallback(async () => {
     setDataLoading(true);
     try {
-      await Promise.all([
+      await Promise.allSettled([
         refreshAccounts(),
         refreshAccountTransactions(),
         refreshExpenses(),
+        refreshBudgetSummary(),
       ]);
     } finally {
       setDataLoading(false);
     }
-  }, [refreshAccounts, refreshAccountTransactions, refreshExpenses]);
+  }, [refreshAccounts, refreshAccountTransactions, refreshExpenses, refreshBudgetSummary]);
 
   useEffect(() => {
     let active = true;
@@ -157,8 +184,10 @@ export function ExpenseProvider({ children }) {
         if (!active) return;
         setUser(meData.user);
         await loadAllData();
-      } catch {
-        if (active) clearSession();
+      } catch (err) {
+        if (active && err?.status === 401) {
+          clearSession();
+        }
       } finally {
         if (active) setAuthLoading(false);
       }
@@ -209,33 +238,47 @@ export function ExpenseProvider({ children }) {
         method: 'POST',
         body: { name, type, balance: Number(balance || 0), color },
       });
-      await refreshAccounts();
+      await Promise.all([refreshAccounts(), refreshBudgetSummary()]);
       return { ok: true };
     } catch (error) {
       return { ok: false, error: error.message };
     }
   };
 
-  const depositToAccount = async (accountId, { amount, description, category, date }) => {
+  const depositToAccount = async (
+    accountId,
+    { amount, description, category, date, fundSource = 'allowance' }
+  ) => {
     try {
       await apiRequest(`/accounts/${accountId}/deposit`, {
         method: 'POST',
-        body: { amount: Number(amount), description, category, date },
+        body: { amount: Number(amount), description, category, date, fundSource },
       });
-      await Promise.all([refreshAccounts(), refreshAccountTransactions()]);
+      await Promise.all([
+        refreshAccounts(),
+        refreshAccountTransactions(),
+        refreshBudgetSummary(),
+      ]);
       return { ok: true };
     } catch (error) {
       return { ok: false, error: error.message };
     }
   };
 
-  const withdrawFromAccount = async (accountId, { amount, description, category, date }) => {
+  const withdrawFromAccount = async (
+    accountId,
+    { amount, description, category, date, fundSource = 'allowance' }
+  ) => {
     try {
       await apiRequest(`/accounts/${accountId}/withdraw`, {
         method: 'POST',
-        body: { amount: Number(amount), description, category, date },
+        body: { amount: Number(amount), description, category, date, fundSource },
       });
-      await Promise.all([refreshAccounts(), refreshAccountTransactions()]);
+      await Promise.all([
+        refreshAccounts(),
+        refreshAccountTransactions(),
+        refreshBudgetSummary(),
+      ]);
       return { ok: true };
     } catch (error) {
       return { ok: false, error: error.message };
@@ -264,14 +307,21 @@ export function ExpenseProvider({ children }) {
   const deleteAccount = async (accountId) => {
     try {
       await apiRequest(`/accounts/${accountId}`, { method: 'DELETE' });
-      await refreshAccounts();
+      await Promise.all([refreshAccounts(), refreshBudgetSummary()]);
       return { ok: true };
     } catch (error) {
       return { ok: false, error: error.message };
     }
   };
 
-  const addExpense = async ({ accountId, amount, category, description, date }) => {
+  const addExpense = async ({
+    accountId,
+    amount,
+    category,
+    description,
+    date,
+    fundSource = 'allowance',
+  }) => {
     try {
       const data = await apiRequest('/expenses', {
         method: 'POST',
@@ -281,16 +331,24 @@ export function ExpenseProvider({ children }) {
           category,
           description,
           date,
+          fundSource,
         },
       });
-      await Promise.all([refreshAccounts(), refreshExpenses()]);
+      await Promise.all([
+        refreshAccounts(),
+        refreshExpenses(),
+        refreshBudgetSummary(),
+      ]);
       return { ok: true, expense: data.expense };
     } catch (error) {
       return { ok: false, error: error.message };
     }
   };
 
-  const updateExpense = async (id, { accountId, amount, category, description, date }) => {
+  const updateExpense = async (
+    id,
+    { accountId, amount, category, description, date, fundSource = 'allowance' }
+  ) => {
     try {
       const data = await apiRequest(`/expenses/${id}`, {
         method: 'PUT',
@@ -300,9 +358,14 @@ export function ExpenseProvider({ children }) {
           category,
           description,
           date,
+          fundSource,
         },
       });
-      await Promise.all([refreshAccounts(), refreshExpenses()]);
+      await Promise.all([
+        refreshAccounts(),
+        refreshExpenses(),
+        refreshBudgetSummary(),
+      ]);
       return { ok: true, expense: data.expense };
     } catch (error) {
       return { ok: false, error: error.message };
@@ -312,12 +375,48 @@ export function ExpenseProvider({ children }) {
   const deleteExpense = async (id) => {
     try {
       await apiRequest(`/expenses/${id}`, { method: 'DELETE' });
-      await Promise.all([refreshAccounts(), refreshExpenses()]);
+      await Promise.all([
+        refreshAccounts(),
+        refreshExpenses(),
+        refreshBudgetSummary(),
+      ]);
       return { ok: true };
     } catch (error) {
       return { ok: false, error: error.message };
     }
   };
+
+  const saveBudgetSetup = async ({
+    monthlyAllowance,
+    previousSavings,
+    currentMonthOpeningAllowance,
+  }) => {
+    try {
+      const body = {};
+      if (monthlyAllowance !== undefined) {
+        body.monthlyAllowance = Number(monthlyAllowance);
+      }
+      if (previousSavings !== undefined) {
+        body.previousSavings = Number(previousSavings);
+      }
+      if (currentMonthOpeningAllowance !== undefined) {
+        body.currentMonthOpeningAllowance = Number(currentMonthOpeningAllowance);
+      }
+
+      const data = await apiRequest('/auth/budget-setup', {
+        method: 'PATCH',
+        body,
+      });
+      if (data.user) setUser(data.user);
+      await refreshBudgetSummary();
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+  };
+
+  const updateMonthlyAllowance = async (monthlyAllowance) =>
+    saveBudgetSetup({ monthlyAllowance });
 
   const fetchAnalyticsSummary = useCallback(async (period = 'monthly') => {
     return apiRequest(`/analytics/summary?period=${encodeURIComponent(period)}`);
@@ -384,6 +483,7 @@ export function ExpenseProvider({ children }) {
     accounts,
     accountTransactions,
     expenses,
+    budgetSummary,
     categories: EXPENSE_CATEGORIES,
     accountTypes: ACCOUNT_TYPES,
     accountColors: ACCOUNT_COLORS,
@@ -395,6 +495,7 @@ export function ExpenseProvider({ children }) {
     refreshAccounts,
     refreshAccountTransactions,
     refreshExpenses,
+    refreshBudgetSummary,
     createAccount,
     depositToAccount,
     withdrawFromAccount,
@@ -403,6 +504,8 @@ export function ExpenseProvider({ children }) {
     addExpense,
     updateExpense,
     deleteExpense,
+    saveBudgetSetup,
+    updateMonthlyAllowance,
     fetchAnalyticsSummary,
   };
 

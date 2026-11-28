@@ -10,6 +10,8 @@ import {
   Download,
 } from 'lucide-react';
 import CategoryIcon from '../components/CategoryIcon';
+import FundSourceBadge from '../components/FundSourceBadge';
+import FundSourceSelector from '../components/FundSourceSelector';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { useExpense } from '../context/ExpenseContext';
 
@@ -25,6 +27,7 @@ export default function Expenses() {
     deleteExpense,
     refreshExpenses,
     getSourceName,
+    budgetSummary,
     categories,
     formatCurrency,
   } = useExpense();
@@ -41,6 +44,7 @@ export default function Expenses() {
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState(categories[0]);
   const [accountId, setAccountId] = useState('');
+  const [fundSource, setFundSource] = useState('allowance');
   const [date, setDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -89,6 +93,7 @@ export default function Expenses() {
     setAmount('');
     setCategory(categories[0]);
     setAccountId(accounts[0]?._id || '');
+    setFundSource('allowance');
     setDate(new Date().toISOString().split('T')[0]);
     setFormError('');
     setShowModal(true);
@@ -102,6 +107,7 @@ export default function Expenses() {
     setAccountId(
       typeof exp.accountId === 'object' ? exp.accountId?._id : exp.accountId || ''
     );
+    setFundSource(exp.fundSource || 'allowance');
     setDate(formatDateShort(exp.date));
     setFormError('');
     setShowModal(true);
@@ -124,6 +130,7 @@ export default function Expenses() {
       category,
       description,
       date,
+      fundSource,
     };
 
     const res = editingId
@@ -305,7 +312,10 @@ export default function Expenses() {
                     <td className="py-3.5 px-5 font-medium text-slate-900">
                       <div className="flex items-center gap-3">
                         <CategoryIcon category={exp.category} size="sm" />
-                        <span>{exp.description || exp.category}</span>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="truncate">{exp.description || exp.category}</span>
+                          <FundSourceBadge fundSource={exp.fundSource} />
+                        </div>
                       </div>
                     </td>
                     <td className="py-3.5 px-4">
@@ -367,6 +377,7 @@ export default function Expenses() {
                       <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-indigo-50 text-indigo-700">
                         {exp.category}
                       </span>
+                      <FundSourceBadge fundSource={exp.fundSource} />
                       <span className="text-xs text-slate-500">
                         {getSourceName(exp.accountId)} &middot; {formatDateShort(exp.date)}
                       </span>
@@ -507,6 +518,17 @@ export default function Expenses() {
                     ))}
                   </select>
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  Fund Source
+                </label>
+                <FundSourceSelector
+                  value={fundSource}
+                  onChange={setFundSource}
+                  monthlyAllowance={budgetSummary.monthlyAllowance}
+                />
               </div>
 
               <div className="pt-2 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">

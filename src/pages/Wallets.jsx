@@ -11,6 +11,8 @@ import {
   Landmark,
   Smartphone,
 } from 'lucide-react';
+import FundSourceBadge from '../components/FundSourceBadge';
+import FundSourceSelector from '../components/FundSourceSelector';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { useExpense } from '../context/ExpenseContext';
 
@@ -36,6 +38,7 @@ export default function Wallets() {
     withdrawFromAccount,
     transferFunds,
     deleteAccount,
+    budgetSummary,
     formatCurrency,
   } = useExpense();
 
@@ -45,6 +48,7 @@ export default function Wallets() {
   const walletCards = [...wallets, ...extraCashAccounts];
 
   const [cashTopUp, setCashTopUp] = useState('');
+  const [cashFundSource, setCashFundSource] = useState('allowance');
   const [cashBusy, setCashBusy] = useState(false);
 
   const [showAddAccount, setShowAddAccount] = useState(false);
@@ -57,6 +61,7 @@ export default function Wallets() {
   const [txModal, setTxModal] = useState(null);
   const [txAmount, setTxAmount] = useState('');
   const [txDescription, setTxDescription] = useState('');
+  const [txFundSource, setTxFundSource] = useState('allowance');
   const [txError, setTxError] = useState('');
 
   const [showTransfer, setShowTransfer] = useState(false);
@@ -80,6 +85,7 @@ export default function Wallets() {
     const res = await depositToAccount(primaryCashAccount._id, {
       amount: val,
       description: 'Cash top-up',
+      fundSource: cashFundSource,
     });
     setCashBusy(false);
 
@@ -123,6 +129,7 @@ export default function Wallets() {
     setTxError('');
     setTxAmount('');
     setTxDescription('');
+    setTxFundSource('allowance');
     setTxModal({ mode, account });
   };
 
@@ -132,7 +139,11 @@ export default function Wallets() {
     setTxError('');
     setSubmitting(true);
 
-    const payload = { amount: txAmount, description: txDescription };
+    const payload = {
+      amount: txAmount,
+      description: txDescription,
+      fundSource: txFundSource,
+    };
     const res =
       txModal.mode === 'deposit'
         ? await depositToAccount(txModal.account._id, payload)
@@ -261,38 +272,46 @@ export default function Wallets() {
               </div>
             </div>
 
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full md:w-auto">
-              <form
-                onSubmit={handleQuickAddCash}
-                className="flex items-center gap-2 flex-1 sm:flex-initial"
-              >
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0.01"
-                  value={cashTopUp}
-                  onChange={(e) => setCashTopUp(e.target.value)}
-                  placeholder="Add cash (PKR)"
-                  className="flex-1 min-w-0 sm:w-36 px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                />
-                <button
-                  type="submit"
-                  disabled={cashBusy}
-                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-medium transition-colors cursor-pointer shrink-0"
+            <div className="flex flex-col gap-2.5 w-full md:w-auto">
+              <FundSourceSelector
+                compact
+                value={cashFundSource}
+                onChange={setCashFundSource}
+                monthlyAllowance={budgetSummary.monthlyAllowance}
+              />
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                <form
+                  onSubmit={handleQuickAddCash}
+                  className="flex items-center gap-2 flex-1 sm:flex-initial"
                 >
-                  {cashBusy && <LoadingSpinner variant="inline" />}
-                  <span>{cashBusy ? 'Adding...' : 'Add Cash'}</span>
-                </button>
-              </form>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    value={cashTopUp}
+                    onChange={(e) => setCashTopUp(e.target.value)}
+                    placeholder="Add cash (PKR)"
+                    className="flex-1 min-w-0 sm:w-36 px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                  <button
+                    type="submit"
+                    disabled={cashBusy}
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-medium transition-colors cursor-pointer shrink-0"
+                  >
+                    {cashBusy && <LoadingSpinner variant="inline" />}
+                    <span>{cashBusy ? 'Adding...' : 'Add Cash'}</span>
+                  </button>
+                </form>
 
-              <button
-                type="button"
-                onClick={() => openTxModal('withdraw', primaryCashAccount)}
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-sm font-medium transition-colors cursor-pointer shrink-0"
-              >
-                <ArrowUpRight className="w-4 h-4" />
-                <span>Withdraw</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => openTxModal('withdraw', primaryCashAccount)}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-sm font-medium transition-colors cursor-pointer shrink-0"
+                >
+                  <ArrowUpRight className="w-4 h-4" />
+                  <span>Withdraw</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -437,9 +456,12 @@ export default function Wallets() {
                       )}
                     </div>
                     <div className="min-w-0">
-                      <p className="text-sm font-medium text-slate-900 truncate">
-                        {isTransfer ? `${fromName} → ${toName}` : fromName}
-                      </p>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <p className="text-sm font-medium text-slate-900 truncate">
+                          {isTransfer ? `${fromName} → ${toName}` : fromName}
+                        </p>
+                        {!isTransfer && <FundSourceBadge fundSource={tx.fundSource} />}
+                      </div>
                       <p className="text-[11px] sm:text-xs text-slate-500 truncate">
                         {tx.description || tx.type} &middot; {dateStr}
                       </p>
@@ -632,6 +654,17 @@ export default function Wallets() {
                   onChange={(e) => setTxDescription(e.target.value)}
                   placeholder="e.g., Salary or ATM withdrawal"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  Fund Source
+                </label>
+                <FundSourceSelector
+                  value={txFundSource}
+                  onChange={setTxFundSource}
+                  monthlyAllowance={budgetSummary.monthlyAllowance}
                 />
               </div>
 

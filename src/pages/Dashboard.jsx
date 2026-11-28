@@ -12,8 +12,13 @@ import {
   Vault,
   ChartNoAxesCombined,
   ReceiptText,
+  SquarePen,
+  ShieldCheck,
+  CalendarClock,
 } from 'lucide-react';
 import CategoryIcon from '../components/CategoryIcon';
+import FundSourceBadge from '../components/FundSourceBadge';
+import FundSourceSelector from '../components/FundSourceSelector';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { useExpense } from '../context/ExpenseContext';
 
@@ -39,6 +44,8 @@ export default function Dashboard() {
     categoryTotals,
     getSourceName,
     addExpense,
+    budgetSummary,
+    saveBudgetSetup,
     categories,
     formatCurrency,
   } = useExpense();
@@ -48,9 +55,17 @@ export default function Dashboard() {
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState(categories[0]);
   const [accountId, setAccountId] = useState('');
+  const [fundSource, setFundSource] = useState('allowance');
   const [date, setDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const [showBudgetSetup, setShowBudgetSetup] = useState(false);
+  const [prevSavingsInput, setPrevSavingsInput] = useState('0');
+  const [openingAllowanceInput, setOpeningAllowanceInput] = useState('0');
+  const [allowanceTargetInput, setAllowanceTargetInput] = useState('4000');
+  const [setupError, setSetupError] = useState('');
+  const [savingSetup, setSavingSetup] = useState(false);
 
   const recentExpenses = expenses.slice(0, 5);
   const topCategories = categoryTotals.slice(0, 4);
@@ -58,7 +73,35 @@ export default function Dashboard() {
   const openQuickAdd = () => {
     setFormError('');
     setAccountId(accounts[0]?._id || '');
+    setFundSource('allowance');
     setShowQuickAdd(true);
+  };
+
+  const openBudgetSetup = () => {
+    setSetupError('');
+    setPrevSavingsInput(String(budgetSummary.previousSavings ?? 0));
+    setOpeningAllowanceInput(
+      String(budgetSummary.currentMonthOpeningAllowance ?? 0)
+    );
+    setAllowanceTargetInput(String(budgetSummary.monthlyAllowance ?? 4000));
+    setShowBudgetSetup(true);
+  };
+
+  const handleSaveBudgetSetup = async (e) => {
+    e.preventDefault();
+    setSetupError('');
+    setSavingSetup(true);
+    const res = await saveBudgetSetup({
+      previousSavings: prevSavingsInput || 0,
+      currentMonthOpeningAllowance: openingAllowanceInput || 0,
+      monthlyAllowance: allowanceTargetInput || 0,
+    });
+    setSavingSetup(false);
+    if (!res.ok) {
+      setSetupError(res.error);
+      return;
+    }
+    setShowBudgetSetup(false);
   };
 
   const handleQuickAdd = async (e) => {
@@ -78,6 +121,7 @@ export default function Dashboard() {
       category,
       description,
       date,
+      fundSource,
     });
     setSubmitting(false);
 
@@ -208,6 +252,106 @@ export default function Dashboard() {
         </div>
       </div>
 
+      {/* Budget & Savings Breakdown Card */}
+      {(() => {
+        const allowance = Number(budgetSummary.monthlyAllowance ?? 4000);
+        const monthlyTotal = Number(budgetSummary.monthlyTotal || 0);
+        const spent = Number(budgetSummary.monthlySpent || 0);
+        const left = Number(budgetSummary.monthlyLeft || 0);
+        const isOver = left < 0;
+        const pct =
+          monthlyTotal > 0
+            ? Math.min(100, Math.round((spent / monthlyTotal) * 100))
+            : isOver
+              ? 100
+              : 0;
+
+        return (
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">
+                  Budget & Savings Breakdown
+                </h2>
+                <p className="text-[11px] sm:text-xs text-slate-500">
+                  Your net balance separated by monthly allowance & protected savings.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={openBudgetSetup}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-xs font-semibold text-indigo-700 transition-colors cursor-pointer"
+              >
+                <SquarePen className="w-3.5 h-3.5" />
+                <span>Allowance: {formatCurrency(allowance)}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* Monthly Left */}
+              <div
+                className={`rounded-xl border p-3.5 sm:p-4 ${
+                  isOver
+                    ? 'border-rose-200 bg-rose-50/50'
+                    : 'border-slate-200 bg-slate-50/70'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                    <CalendarClock
+                      className={`w-3.5 h-3.5 ${
+                        isOver ? 'text-rose-600' : 'text-indigo-600'
+                      }`}
+                    />
+                    <span>Monthly Left</span>
+                  </span>
+                  {isOver && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-100 text-rose-700">
+                      Over Budget
+                    </span>
+                  )}
+                </div>
+                <p
+                  className={`text-lg sm:text-xl font-bold tabular-nums mt-2 ${
+                    isOver ? 'text-rose-600' : 'text-slate-900'
+                  }`}
+                >
+                  {formatCurrency(left)}
+                </p>
+                <div className="mt-2 h-1.5 rounded-full bg-slate-200/80 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all ${
+                      isOver ? 'bg-rose-500' : 'bg-indigo-600'
+                    }`}
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+                <p className="text-[11px] text-slate-500 mt-1.5 tabular-nums">
+                  {monthlyTotal === 0
+                    ? 'No allowance set or deposited this month yet'
+                    : `${formatCurrency(spent)} spent of ${formatCurrency(monthlyTotal)}`}
+                </p>
+              </div>
+
+              {/* Real Savings */}
+              <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/50 p-3.5 sm:p-4">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-800">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Real Savings</span>
+                </div>
+                <p className="text-lg sm:text-xl font-bold text-slate-900 tabular-nums mt-2">
+                  {formatCurrency(budgetSummary.realSavings)}
+                </p>
+                <p className="text-[11px] text-emerald-700/80 mt-1.5">
+                  Protected net savings
+                </p>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Mobile Quick Shortcuts */}
       <div className="grid grid-cols-3 gap-2.5 sm:hidden">
         <Link
@@ -330,9 +474,12 @@ export default function Dashboard() {
                   <div className="flex items-center gap-3 min-w-0">
                     <CategoryIcon category={expense.category} />
                     <div className="min-w-0">
-                      <p className="text-sm font-medium text-slate-900 truncate">
-                        {expense.description || expense.category}
-                      </p>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <p className="text-sm font-medium text-slate-900 truncate">
+                          {expense.description || expense.category}
+                        </p>
+                        <FundSourceBadge fundSource={expense.fundSource} />
+                      </div>
                       <p className="text-[11px] sm:text-xs text-slate-500 truncate">
                         {getSourceName(expense.accountId)} &middot;{' '}
                         {formatDateShort(expense.date)}
@@ -401,6 +548,106 @@ export default function Dashboard() {
           )}
         </div>
       </div>
+
+      {/* Budget & Savings Setup Modal */}
+      {showBudgetSetup && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-white rounded-t-3xl sm:rounded-2xl shadow-xl border border-slate-200 p-5 sm:p-6">
+            <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto mb-3 sm:hidden" />
+
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-semibold text-slate-900">
+                Budget & Savings Setup
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowBudgetSetup(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {setupError && (
+              <div className="mb-3 px-3 py-2 rounded-xl bg-rose-50 text-rose-700 text-xs">
+                {setupError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveBudgetSetup} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Previous Month Savings (PKR)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  required
+                  value={prevSavingsInput}
+                  onChange={(e) => setPrevSavingsInput(e.target.value)}
+                  placeholder="5000"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Current Month Money (PKR)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  required
+                  value={openingAllowanceInput}
+                  onChange={(e) => setOpeningAllowanceInput(e.target.value)}
+                  placeholder="295"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Monthly Allowance Target (PKR)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  required
+                  value={allowanceTargetInput}
+                  onChange={(e) => setAllowanceTargetInput(e.target.value)}
+                  placeholder="4000"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+
+              <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-2">
+                On the 1st of every month, your remaining monthly money will automatically combine into Real Savings.
+              </p>
+
+              <div className="pt-2 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowBudgetSetup(false)}
+                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingSetup}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white cursor-pointer"
+                >
+                  {savingSetup && <LoadingSpinner variant="inline" />}
+                  <span>{savingSetup ? 'Saving...' : 'Save Setup'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Quick Add Modal */}
       {showQuickAdd && (
@@ -504,6 +751,17 @@ export default function Dashboard() {
                     ))}
                   </select>
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  Fund Source
+                </label>
+                <FundSourceSelector
+                  value={fundSource}
+                  onChange={setFundSource}
+                  monthlyAllowance={budgetSummary.monthlyAllowance}
+                />
               </div>
 
               <div className="pt-2 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
