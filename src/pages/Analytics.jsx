@@ -124,32 +124,32 @@ export default function Analytics() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 w-full sm:w-auto">
           {/* Month Switcher */}
-          <div className="inline-flex items-center gap-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-1">
+          <div className="flex sm:inline-flex items-center justify-between gap-1 w-full sm:w-auto rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-1">
             <button
               type="button"
               onClick={() => shiftMonth(-1)}
               aria-label="Previous month"
-              className="p-1.5 rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100 transition-colors cursor-pointer"
+              className="shrink-0 p-1.5 rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100 transition-colors cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
-            <span className="px-2.5 text-xs font-semibold text-slate-800 dark:text-slate-100 min-w-[120px] text-center">
+            <span className="px-2.5 text-xs font-semibold text-slate-800 dark:text-slate-100 min-w-[120px] text-center whitespace-nowrap">
               {monthLabel}
             </span>
             <button
               type="button"
               onClick={() => shiftMonth(1)}
               aria-label="Next month"
-              className="p-1.5 rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100 transition-colors cursor-pointer"
+              className="shrink-0 p-1.5 rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100 transition-colors cursor-pointer"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
 
           {/* Period Toggle */}
-          <div className="grid grid-cols-3 sm:inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1 flex-1 sm:flex-initial">
+          <div className="grid grid-cols-3 sm:inline-flex w-full sm:w-auto p-1 rounded-xl bg-slate-100 dark:bg-slate-800">
             {[
               { id: 'daily', label: 'Daily' },
               { id: 'weekly', label: 'Weekly' },
@@ -159,7 +159,7 @@ export default function Analytics() {
                 key={opt.id}
                 type="button"
                 onClick={() => setPeriod(opt.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                className={`px-2.5 sm:px-3.5 py-1.5 text-xs sm:text-sm font-medium text-center whitespace-nowrap rounded-lg transition-colors cursor-pointer ${
                   period === opt.id
                     ? 'bg-white text-indigo-600 shadow-sm dark:bg-slate-900 dark:text-indigo-400'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
