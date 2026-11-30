@@ -1,11 +1,11 @@
 const BADGE_STYLES = {
   allowance: {
     label: 'Monthly',
-    className: 'bg-slate-100 text-slate-600',
+    className: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
   },
   savings: {
     label: 'Savings',
-    className: 'bg-emerald-50 text-emerald-700',
+    className: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400',
   },
 };
 

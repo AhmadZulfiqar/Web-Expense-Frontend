@@ -16,7 +16,7 @@ export default function FundSourceSelector({
     <div
       role="group"
       aria-label="Fund Source"
-      className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1"
+      className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 p-1"
     >
       {options.map((opt) => {
         const active = value === opt.id;
@@ -29,8 +29,8 @@ export default function FundSourceSelector({
               compact ? 'py-1.5 px-2 text-[11px]' : 'py-2 px-2.5 text-xs'
             } rounded-lg font-medium transition-all text-center truncate cursor-pointer ${
               active
-                ? 'bg-white text-indigo-700 shadow-xs ring-1 ring-slate-200/80'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-white text-indigo-600 shadow-sm dark:bg-slate-900 dark:text-indigo-400'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
             }`}
           >
             {opt.label}

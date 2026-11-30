@@ -439,8 +439,10 @@ export function ExpenseProvider({ children }) {
   const updateMonthlyAllowance = async (monthlyAllowance) =>
     saveBudgetSetup({ monthlyAllowance });
 
-  const fetchAnalyticsSummary = useCallback(async (period = 'monthly') => {
-    return apiRequest(`/analytics/summary?period=${encodeURIComponent(period)}`);
+  const fetchAnalyticsSummary = useCallback(async (period = 'monthly', month = '') => {
+    const params = new URLSearchParams({ period });
+    if (month) params.set('month', month);
+    return apiRequest(`/analytics/summary?${params.toString()}`);
   }, []);
 
   const createLoan = async ({

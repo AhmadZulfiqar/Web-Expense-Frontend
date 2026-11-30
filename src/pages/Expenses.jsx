@@ -8,6 +8,8 @@ import {
   X,
   SlidersHorizontal,
   Download,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import CategoryIcon from '../components/CategoryIcon';
 import FundSourceBadge from '../components/FundSourceBadge';
@@ -16,6 +18,11 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import { useExpense } from '../context/ExpenseContext';
 
 const formatDateShort = (val) => (val ? String(val).split('T')[0] : '');
+
+const formatLocalYMD = (d) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+    d.getDate()
+  ).padStart(2, '0')}`;
 
 export default function Expenses() {
   const {
@@ -35,6 +42,11 @@ export default function Expenses() {
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [accountFilter, setAccountFilter] = useState('ALL');
+  const [selectedMonth, setSelectedMonth] = useState(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
+  const [allTime, setAllTime] = useState(false);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
 
@@ -50,14 +62,47 @@ export default function Expenses() {
   const [submitting, setSubmitting] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
 
-  const filterKey = `${startDate}|${endDate}|${accountFilter}|${categoryFilter}`;
+  const hasCustomDates = Boolean(startDate || endDate);
+
+  const monthRange = useMemo(() => {
+    const first = new Date(selectedMonth.getFullYear(), selectedMonth.getMonth(), 1);
+    const last = new Date(selectedMonth.getFullYear(), selectedMonth.getMonth() + 1, 0);
+    return {
+      start: formatLocalYMD(first),
+      end: formatLocalYMD(last),
+      label: selectedMonth.toLocaleDateString('en-US', {
+        month: 'long',
+        year: 'numeric',
+      }),
+      shortRange: `${first.toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+      })} – ${last.toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+      })}`,
+    };
+  }, [selectedMonth]);
+
+  const effectiveStartDate = hasCustomDates
+    ? startDate
+    : allTime
+      ? ''
+      : monthRange.start;
+  const effectiveEndDate = hasCustomDates
+    ? endDate
+    : allTime
+      ? ''
+      : monthRange.end;
+
+  const filterKey = `${effectiveStartDate}|${effectiveEndDate}|${accountFilter}|${categoryFilter}`;
   const [loadedKey, setLoadedKey] = useState(null);
 
   useEffect(() => {
     let active = true;
     refreshExpenses({
-      startDate,
-      endDate,
+      startDate: effectiveStartDate,
+      endDate: effectiveEndDate,
       accountId: accountFilter,
       category: categoryFilter,
     })
@@ -68,7 +113,29 @@ export default function Expenses() {
     return () => {
       active = false;
     };
-  }, [startDate, endDate, accountFilter, categoryFilter, filterKey, refreshExpenses]);
+  }, [
+    effectiveStartDate,
+    effectiveEndDate,
+    accountFilter,
+    categoryFilter,
+    filterKey,
+    refreshExpenses,
+  ]);
+
+  const shiftMonth = (delta) => {
+    setStartDate('');
+    setEndDate('');
+    setAllTime(false);
+    setSelectedMonth(
+      (prev) => new Date(prev.getFullYear(), prev.getMonth() + delta, 1)
+    );
+  };
+
+  const toggleAllTime = () => {
+    setStartDate('');
+    setEndDate('');
+    setAllTime((prev) => !prev);
+  };
 
   const listLoading = dataLoading || loadedKey !== filterKey;
 
@@ -180,10 +247,10 @@ export default function Expenses() {
       {/* Header */}
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">
             Expenses
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5 truncate">
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5 truncate">
             Log, edit, and filter expenses synced with your accounts.
           </p>
         </div>
@@ -193,7 +260,7 @@ export default function Expenses() {
             type="button"
             onClick={handleExportCsv}
             disabled={visibleExpenses.length === 0}
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-700 text-xs sm:text-sm font-medium transition-colors cursor-pointer"
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-medium transition-colors cursor-pointer"
           >
             <Download className="w-4 h-4" />
             <span className="hidden sm:inline">Export CSV</span>
@@ -210,23 +277,71 @@ export default function Expenses() {
       </div>
 
       {/* Filters Bar */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-4 space-y-3">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-3.5 sm:p-4 space-y-3 transition-colors duration-200">
+        {/* Month Navigator Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-slate-100 dark:border-slate-800">
+          <div className="inline-flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 p-1">
+            <button
+              type="button"
+              onClick={() => shiftMonth(-1)}
+              aria-label="Previous month"
+              className="p-1.5 rounded-lg text-slate-600 dark:text-slate-400 hover:bg-white dark:hover:bg-slate-900 hover:text-slate-900 dark:hover:text-slate-100 hover:shadow-xs transition-all cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <span className="px-2.5 sm:px-3 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 min-w-[130px] text-center">
+              {hasCustomDates
+                ? 'Custom Range'
+                : allTime
+                  ? 'All Time'
+                  : monthRange.label}
+            </span>
+            <button
+              type="button"
+              onClick={() => shiftMonth(1)}
+              aria-label="Next month"
+              className="p-1.5 rounded-lg text-slate-600 dark:text-slate-400 hover:bg-white dark:hover:bg-slate-900 hover:text-slate-900 dark:hover:text-slate-100 hover:shadow-xs transition-all cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {!hasCustomDates && !allTime && (
+              <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500">
+                {monthRange.shortRange}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={toggleAllTime}
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                allTime && !hasCustomDates
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 hover:text-slate-900 dark:hover:text-slate-100'
+              }`}
+            >
+              All Time
+            </button>
+          </div>
+        </div>
+
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3">
           <div className="relative col-span-2 lg:col-span-1">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search description..."
-              className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>
 
           <select
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
-            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
           >
             <option value="ALL">All Categories</option>
             {categories.map((cat) => (
@@ -239,7 +354,7 @@ export default function Expenses() {
           <select
             value={accountFilter}
             onChange={(e) => setAccountFilter(e.target.value)}
-            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
           >
             <option value="ALL">All Accounts</option>
             {accounts.map((acc) => (
@@ -254,7 +369,7 @@ export default function Expenses() {
             value={startDate}
             onChange={(e) => setStartDate(e.target.value)}
             aria-label="Start date"
-            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 dark:[color-scheme:dark] text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
 
           <input
@@ -262,16 +377,16 @@ export default function Expenses() {
             value={endDate}
             onChange={(e) => setEndDate(e.target.value)}
             aria-label="End date"
-            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 dark:[color-scheme:dark] text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 pt-1">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 pt-1">
           <span className="inline-flex items-center gap-1.5">
             <SlidersHorizontal className="w-3.5 h-3.5" />
             Showing {visibleExpenses.length} expenses
           </span>
-          <span className="font-semibold text-slate-800 tabular-nums">
+          <span className="font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
             Filtered Total: {formatCurrency(filteredTotal)}
           </span>
         </div>
@@ -284,20 +399,30 @@ export default function Expenses() {
           sublabel="Fetching transactions from server"
         />
       ) : visibleExpenses.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-12 text-center">
-          <ReceiptText className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-          <p className="text-sm font-medium text-slate-700">No expenses found</p>
-          <p className="text-xs text-slate-500 mt-1">
-            Try clearing your filters or log a new expense.
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 p-12 text-center">
+          <ReceiptText className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto mb-2" />
+          <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
+            {!hasCustomDates &&
+            !allTime &&
+            !search.trim() &&
+            categoryFilter === 'ALL' &&
+            accountFilter === 'ALL'
+              ? `No expenses logged for ${monthRange.label}`
+              : 'No expenses found'}
+          </p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            {!hasCustomDates && !allTime
+              ? 'Use the month switcher above or log a new expense.'
+              : 'Try clearing your filters or log a new expense.'}
           </p>
         </div>
       ) : (
-        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-xs transition-colors duration-200">
           {/* Desktop Table */}
           <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <tr className="border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/60 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   <th className="py-3.5 px-5">Description</th>
                   <th className="py-3.5 px-4">Category</th>
                   <th className="py-3.5 px-4">Account</th>
@@ -306,10 +431,13 @@ export default function Expenses() {
                   <th className="py-3.5 px-5 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-sm">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
                 {visibleExpenses.map((exp) => (
-                  <tr key={exp._id} className="hover:bg-slate-50/70 transition-colors">
-                    <td className="py-3.5 px-5 font-medium text-slate-900">
+                  <tr
+                    key={exp._id}
+                    className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50 transition-colors"
+                  >
+                    <td className="py-3.5 px-5 font-medium text-slate-900 dark:text-slate-100">
                       <div className="flex items-center gap-3">
                         <CategoryIcon category={exp.category} size="sm" />
                         <div className="flex items-center gap-2 min-w-0">
@@ -319,17 +447,17 @@ export default function Expenses() {
                       </div>
                     </td>
                     <td className="py-3.5 px-4">
-                      <span className="inline-flex px-2.5 py-1 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700">
+                      <span className="inline-flex px-2.5 py-1 rounded-full text-xs font-medium bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300">
                         {exp.category}
                       </span>
                     </td>
-                    <td className="py-3.5 px-4 text-slate-600">
+                    <td className="py-3.5 px-4 text-slate-600 dark:text-slate-300">
                       {getSourceName(exp.accountId)}
                     </td>
-                    <td className="py-3.5 px-4 text-slate-500">
+                    <td className="py-3.5 px-4 text-slate-500 dark:text-slate-400">
                       {formatDateShort(exp.date)}
                     </td>
-                    <td className="py-3.5 px-4 text-right font-semibold text-rose-600 tabular-nums">
+                    <td className="py-3.5 px-4 text-right font-semibold text-rose-600 dark:text-rose-400 tabular-nums">
                       -{formatCurrency(exp.amount)}
                     </td>
                     <td className="py-3.5 px-5 text-right">
@@ -338,7 +466,7 @@ export default function Expenses() {
                           type="button"
                           onClick={() => openEditModal(exp)}
                           title="Edit expense"
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors cursor-pointer"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition-colors cursor-pointer"
                         >
                           <SquarePen className="w-4 h-4" />
                         </button>
@@ -347,7 +475,7 @@ export default function Expenses() {
                           onClick={() => handleDeleteExpense(exp._id)}
                           disabled={deletingId === exp._id}
                           title="Delete & refund balance"
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-60 transition-colors cursor-pointer"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-60 transition-colors cursor-pointer"
                         >
                           {deletingId === exp._id ? (
                             <LoadingSpinner variant="inline" />
@@ -364,21 +492,21 @@ export default function Expenses() {
           </div>
 
           {/* Mobile Cards */}
-          <div className="md:hidden divide-y divide-slate-100">
+          <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
             {visibleExpenses.map((exp) => (
               <div key={exp._id} className="p-4 flex items-start justify-between gap-3">
                 <div className="flex items-start gap-3 min-w-0">
                   <CategoryIcon category={exp.category} />
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold text-slate-900 truncate">
+                    <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
                       {exp.description || exp.category}
                     </p>
                     <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                      <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-indigo-50 text-indigo-700">
+                      <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300">
                         {exp.category}
                       </span>
                       <FundSourceBadge fundSource={exp.fundSource} />
-                      <span className="text-xs text-slate-500">
+                      <span className="text-xs text-slate-500 dark:text-slate-400">
                         {getSourceName(exp.accountId)} &middot; {formatDateShort(exp.date)}
                       </span>
                     </div>
@@ -386,14 +514,14 @@ export default function Expenses() {
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <span className="text-sm font-semibold text-rose-600 tabular-nums">
+                  <span className="text-sm font-semibold text-rose-600 dark:text-rose-400 tabular-nums">
                     -{formatCurrency(exp.amount)}
                   </span>
                   <button
                     type="button"
                     onClick={() => openEditModal(exp)}
                     aria-label="Edit expense"
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 cursor-pointer"
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 cursor-pointer"
                   >
                     <SquarePen className="w-4 h-4" />
                   </button>
@@ -402,7 +530,7 @@ export default function Expenses() {
                     onClick={() => handleDeleteExpense(exp._id)}
                     disabled={deletingId === exp._id}
                     aria-label="Delete expense"
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-60 cursor-pointer"
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-60 cursor-pointer"
                   >
                     {deletingId === exp._id ? (
                       <LoadingSpinner variant="inline" />
@@ -419,31 +547,31 @@ export default function Expenses() {
 
       {/* Add / Edit Expense Modal */}
       {showModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-white rounded-t-3xl sm:rounded-2xl shadow-xl border border-slate-200 p-5 sm:p-6">
-            <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto mb-3 sm:hidden" />
+        <div className="fixed inset-0 z-50 bg-slate-900/50 dark:bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl shadow-xl border border-slate-200/80 dark:border-slate-800 p-5 sm:p-6">
+            <div className="w-10 h-1 rounded-full bg-slate-200 dark:bg-slate-700 mx-auto mb-3 sm:hidden" />
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-semibold text-slate-900">
+              <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
                 {editingId ? 'Edit Expense' : 'New Expense'}
               </h3>
               <button
                 type="button"
                 onClick={() => setShowModal(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {formError && (
-              <div className="mb-3 px-3 py-2 rounded-xl bg-rose-50 text-rose-700 text-xs">
+              <div className="mb-3 px-3 py-2 rounded-xl bg-rose-50/70 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-800/50 text-rose-700 dark:text-rose-300 text-xs">
                 {formError}
               </div>
             )}
 
             <form onSubmit={handleSaveExpense} className="space-y-3.5">
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                   Description
                 </label>
                 <input
@@ -452,13 +580,13 @@ export default function Expenses() {
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="e.g., Supermarket"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                     Amount (PKR)
                   </label>
                   <input
@@ -469,31 +597,31 @@ export default function Expenses() {
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}
                     placeholder="0"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                     Date
                   </label>
                   <input
                     type="date"
                     value={date}
                     onChange={(e) => setDate(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 dark:[color-scheme:dark] text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                     Category
                   </label>
                   <select
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   >
                     {categories.map((cat) => (
                       <option key={cat} value={cat}>
@@ -503,13 +631,13 @@ export default function Expenses() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                     Account
                   </label>
                   <select
                     value={accountId}
                     onChange={(e) => setAccountId(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   >
                     {accounts.map((acc) => (
                       <option key={acc._id} value={acc._id}>
@@ -521,7 +649,7 @@ export default function Expenses() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                   Fund Source
                 </label>
                 <FundSourceSelector
@@ -535,7 +663,7 @@ export default function Expenses() {
                 <button
                   type="button"
                   onClick={() => setShowModal(false)}
-                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
+                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                 >
                   Cancel
                 </button>

@@ -4,14 +4,16 @@ import { BrowserRouter } from 'react-router-dom';
 import './index.css';
 import App from './App.jsx';
 import { ExpenseProvider } from './context/ExpenseContext.jsx';
+import { ThemeProvider } from './context/ThemeContext.jsx';
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <BrowserRouter>
-      <ExpenseProvider>
-        <App />
-      </ExpenseProvider>
+      <ThemeProvider>
+        <ExpenseProvider>
+          <App />
+        </ExpenseProvider>
+      </ThemeProvider>
     </BrowserRouter>
   </StrictMode>
 );
-
