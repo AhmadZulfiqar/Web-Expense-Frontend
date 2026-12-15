@@ -46,6 +46,14 @@ const ACCOUNT_COLORS = [
 
 const roundCurrency = (num) => Math.round((Number(num) + Number.EPSILON) * 100) / 100;
 
+const formatLocalTime12h = (d = new Date()) => {
+  const hours24 = d.getHours();
+  const minutes = String(d.getMinutes()).padStart(2, '0');
+  const period = hours24 >= 12 ? 'PM' : 'AM';
+  const hours12 = hours24 % 12 || 12;
+  return `${hours12}:${minutes} ${period}`;
+};
+
 const formatCurrency = (amount) => {
   const num = Number(amount || 0);
   const hasDecimals = Math.abs(num % 1) > 0.001;
@@ -268,12 +276,19 @@ export function ExpenseProvider({ children }) {
 
   const depositToAccount = async (
     accountId,
-    { amount, description, category, date, fundSource = 'allowance' }
+    { amount, description, category, date, fundSource = 'allowance', time }
   ) => {
     try {
       await apiRequest(`/accounts/${accountId}/deposit`, {
         method: 'POST',
-        body: { amount: Number(amount), description, category, date, fundSource },
+        body: {
+          amount: Number(amount),
+          description,
+          category,
+          date,
+          fundSource,
+          time: time || formatLocalTime12h(),
+        },
       });
       await Promise.all([
         refreshAccounts(),
@@ -288,12 +303,19 @@ export function ExpenseProvider({ children }) {
 
   const withdrawFromAccount = async (
     accountId,
-    { amount, description, category, date, fundSource = 'allowance' }
+    { amount, description, category, date, fundSource = 'allowance', time }
   ) => {
     try {
       await apiRequest(`/accounts/${accountId}/withdraw`, {
         method: 'POST',
-        body: { amount: Number(amount), description, category, date, fundSource },
+        body: {
+          amount: Number(amount),
+          description,
+          category,
+          date,
+          fundSource,
+          time: time || formatLocalTime12h(),
+        },
       });
       await Promise.all([
         refreshAccounts(),
@@ -306,7 +328,14 @@ export function ExpenseProvider({ children }) {
     }
   };
 
-  const transferFunds = async ({ fromAccountId, toAccountId, amount, description, date }) => {
+  const transferFunds = async ({
+    fromAccountId,
+    toAccountId,
+    amount,
+    description,
+    date,
+    time,
+  }) => {
     try {
       await apiRequest('/accounts/transfer', {
         method: 'POST',
@@ -316,6 +345,7 @@ export function ExpenseProvider({ children }) {
           amount: Number(amount),
           description,
           date,
+          time: time || formatLocalTime12h(),
         },
       });
       await Promise.all([refreshAccounts(), refreshAccountTransactions()]);
@@ -342,8 +372,10 @@ export function ExpenseProvider({ children }) {
     description,
     date,
     fundSource = 'allowance',
+    time,
   }) => {
     try {
+      const expenseTime = time || formatLocalTime12h();
       const data = await apiRequest('/expenses', {
         method: 'POST',
         body: {
@@ -353,6 +385,7 @@ export function ExpenseProvider({ children }) {
           description,
           date,
           fundSource,
+          time: expenseTime,
         },
       });
       await Promise.all([
@@ -368,19 +401,23 @@ export function ExpenseProvider({ children }) {
 
   const updateExpense = async (
     id,
-    { accountId, amount, category, description, date, fundSource = 'allowance' }
+    { accountId, amount, category, description, date, fundSource = 'allowance', time }
   ) => {
     try {
+      const body = {
+        accountId,
+        amount: Number(amount),
+        category,
+        description,
+        date,
+        fundSource,
+      };
+      if (time !== undefined) {
+        body.time = time;
+      }
       const data = await apiRequest(`/expenses/${id}`, {
         method: 'PUT',
-        body: {
-          accountId,
-          amount: Number(amount),
-          category,
-          description,
-          date,
-          fundSource,
-        },
+        body,
       });
       await Promise.all([
         refreshAccounts(),

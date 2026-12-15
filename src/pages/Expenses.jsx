@@ -10,6 +10,8 @@ import {
   Download,
   ChevronLeft,
   ChevronRight,
+  Calendar,
+  RotateCcw,
 } from 'lucide-react';
 import CategoryIcon from '../components/CategoryIcon';
 import FundSourceBadge from '../components/FundSourceBadge';
@@ -18,6 +20,26 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import { useExpense } from '../context/ExpenseContext';
 
 const formatDateShort = (val) => (val ? String(val).split('T')[0] : '');
+
+const formatDateReadable = (val) => {
+  const ymd = formatDateShort(val);
+  if (!ymd) return '';
+  const [y, m, d] = ymd.split('-').map(Number);
+  if (!y || !m || !d) return ymd;
+  return new Date(y, m - 1, d).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+};
+
+const formatLocalTime12h = (d = new Date()) => {
+  const hours24 = d.getHours();
+  const minutes = String(d.getMinutes()).padStart(2, '0');
+  const period = hours24 >= 12 ? 'PM' : 'AM';
+  const hours12 = hours24 % 12 || 12;
+  return `${hours12}:${minutes} ${period}`;
+};
 
 const formatLocalYMD = (d) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
@@ -49,6 +71,8 @@ export default function Expenses() {
   const [allTime, setAllTime] = useState(false);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const [selectedDate, setSelectedDate] = useState(null);
+  const [detailExpense, setDetailExpense] = useState(null);
 
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -84,16 +108,20 @@ export default function Expenses() {
     };
   }, [selectedMonth]);
 
-  const effectiveStartDate = hasCustomDates
-    ? startDate
-    : allTime
-      ? ''
-      : monthRange.start;
-  const effectiveEndDate = hasCustomDates
-    ? endDate
-    : allTime
-      ? ''
-      : monthRange.end;
+  const effectiveStartDate = selectedDate
+    ? selectedDate
+    : hasCustomDates
+      ? startDate
+      : allTime
+        ? ''
+        : monthRange.start;
+  const effectiveEndDate = selectedDate
+    ? selectedDate
+    : hasCustomDates
+      ? endDate
+      : allTime
+        ? ''
+        : monthRange.end;
 
   const filterKey = `${effectiveStartDate}|${effectiveEndDate}|${accountFilter}|${categoryFilter}`;
   const [loadedKey, setLoadedKey] = useState(null);
@@ -126,6 +154,7 @@ export default function Expenses() {
     setStartDate('');
     setEndDate('');
     setAllTime(false);
+    setSelectedDate(null);
     setSelectedMonth(
       (prev) => new Date(prev.getFullYear(), prev.getMonth() + delta, 1)
     );
@@ -134,20 +163,52 @@ export default function Expenses() {
   const toggleAllTime = () => {
     setStartDate('');
     setEndDate('');
+    setSelectedDate(null);
     setAllTime((prev) => !prev);
+  };
+
+  const hasActiveFilters =
+    selectedDate !== null ||
+    categoryFilter !== 'ALL' ||
+    accountFilter !== 'ALL' ||
+    search.trim() !== '' ||
+    allTime === true ||
+    hasCustomDates;
+
+  const handleResetFilters = () => {
+    setSelectedDate(null);
+    setCategoryFilter('ALL');
+    setAccountFilter('ALL');
+    setSearch('');
+    setAllTime(false);
+    setStartDate('');
+    setEndDate('');
   };
 
   const listLoading = dataLoading || loadedKey !== filterKey;
 
   const visibleExpenses = useMemo(() => {
     const query = search.trim().toLowerCase();
-    if (!query) return expenses;
-    return expenses.filter(
-      (exp) =>
-        (exp.description || '').toLowerCase().includes(query) ||
-        (exp.category || '').toLowerCase().includes(query)
-    );
-  }, [expenses, search]);
+    return expenses
+      .filter((exp) => {
+        if (selectedDate && formatDateShort(exp.date) !== selectedDate) {
+          return false;
+        }
+        if (!query) return true;
+        return (
+          (exp.description || '').toLowerCase().includes(query) ||
+          (exp.category || '').toLowerCase().includes(query)
+        );
+      })
+      .sort((a, b) => {
+        const dateA = formatDateShort(a.date);
+        const dateB = formatDateShort(b.date);
+        if (dateA !== dateB) return dateB.localeCompare(dateA);
+        const createdA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+        const createdB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+        return createdB - createdA;
+      });
+  }, [expenses, search, selectedDate]);
 
   const filteredTotal = useMemo(
     () => visibleExpenses.reduce((sum, exp) => sum + Number(exp.amount || 0), 0),
@@ -198,6 +259,7 @@ export default function Expenses() {
       description,
       date,
       fundSource,
+      ...(editingId ? {} : { time: formatLocalTime12h() }),
     };
 
     const res = editingId
@@ -381,6 +443,49 @@ export default function Expenses() {
           />
         </div>
 
+        {/* Pick Date + Reset Row */}
+        <div className="flex items-center gap-2">
+          <div
+            className={`relative flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-xl border text-xs sm:text-sm font-medium transition-colors ${
+              selectedDate
+                ? 'bg-indigo-600 border-indigo-600 text-white'
+                : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
+            }`}
+          >
+            <Calendar className="w-4 h-4 shrink-0" />
+            <span>
+              {selectedDate ? formatDateReadable(selectedDate) : 'Pick Date'}
+            </span>
+            <input
+              type="date"
+              value={selectedDate || ''}
+              onChange={(e) => {
+                const val = e.target.value;
+                setSelectedDate(val || null);
+                setStartDate('');
+                setEndDate('');
+                setAllTime(false);
+              }}
+              aria-label="Pick specific date"
+              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer dark:[color-scheme:dark]"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={handleResetFilters}
+            disabled={!hasActiveFilters}
+            className={`inline-flex items-center justify-center gap-1.5 py-2 px-3.5 rounded-xl border text-xs sm:text-sm font-medium transition-colors ${
+              hasActiveFilters
+                ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-950/60 cursor-pointer'
+                : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500 opacity-50 cursor-not-allowed'
+            }`}
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Reset</span>
+          </button>
+        </div>
+
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 pt-1">
           <span className="inline-flex items-center gap-1.5">
             <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -435,7 +540,8 @@ export default function Expenses() {
                 {visibleExpenses.map((exp) => (
                   <tr
                     key={exp._id}
-                    className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50 transition-colors"
+                    onClick={() => setDetailExpense(exp)}
+                    className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50 transition-colors cursor-pointer"
                   >
                     <td className="py-3.5 px-5 font-medium text-slate-900 dark:text-slate-100">
                       <div className="flex items-center gap-3">
@@ -455,7 +561,12 @@ export default function Expenses() {
                       {getSourceName(exp.accountId)}
                     </td>
                     <td className="py-3.5 px-4 text-slate-500 dark:text-slate-400">
-                      {formatDateShort(exp.date)}
+                      <span>{formatDateShort(exp.date)}</span>
+                      {exp.time && (
+                        <span className="block text-[11px] text-slate-400 dark:text-slate-500">
+                          {exp.time}
+                        </span>
+                      )}
                     </td>
                     <td className="py-3.5 px-4 text-right font-semibold text-rose-600 dark:text-rose-400 tabular-nums">
                       -{formatCurrency(exp.amount)}
@@ -464,7 +575,10 @@ export default function Expenses() {
                       <div className="inline-flex items-center gap-1">
                         <button
                           type="button"
-                          onClick={() => openEditModal(exp)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openEditModal(exp);
+                          }}
                           title="Edit expense"
                           className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition-colors cursor-pointer"
                         >
@@ -472,7 +586,10 @@ export default function Expenses() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleDeleteExpense(exp._id)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteExpense(exp._id);
+                          }}
                           disabled={deletingId === exp._id}
                           title="Delete & refund balance"
                           className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-60 transition-colors cursor-pointer"
@@ -494,7 +611,11 @@ export default function Expenses() {
           {/* Mobile Cards */}
           <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
             {visibleExpenses.map((exp) => (
-              <div key={exp._id} className="p-4 flex items-start justify-between gap-3">
+              <div
+                key={exp._id}
+                onClick={() => setDetailExpense(exp)}
+                className="p-4 flex items-start justify-between gap-3 cursor-pointer hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
+              >
                 <div className="flex items-start gap-3 min-w-0">
                   <CategoryIcon category={exp.category} />
                   <div className="min-w-0">
@@ -508,6 +629,7 @@ export default function Expenses() {
                       <FundSourceBadge fundSource={exp.fundSource} />
                       <span className="text-xs text-slate-500 dark:text-slate-400">
                         {getSourceName(exp.accountId)} &middot; {formatDateShort(exp.date)}
+                        {exp.time ? ` · ${exp.time}` : ''}
                       </span>
                     </div>
                   </div>
@@ -519,7 +641,10 @@ export default function Expenses() {
                   </span>
                   <button
                     type="button"
-                    onClick={() => openEditModal(exp)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openEditModal(exp);
+                    }}
                     aria-label="Edit expense"
                     className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 cursor-pointer"
                   >
@@ -527,7 +652,10 @@ export default function Expenses() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleDeleteExpense(exp._id)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleDeleteExpense(exp._id);
+                    }}
                     disabled={deletingId === exp._id}
                     aria-label="Delete expense"
                     className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-60 cursor-pointer"
@@ -683,6 +811,153 @@ export default function Expenses() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* Expense Details Modal */}
+      {detailExpense && (
+        <div
+          onClick={() => setDetailExpense(null)}
+          className="fixed inset-0 z-50 bg-slate-900/50 dark:bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl shadow-xl border border-slate-200/80 dark:border-slate-800 p-5 sm:p-6 space-y-4"
+          >
+            <div className="w-10 h-1 rounded-full bg-slate-200 dark:bg-slate-700 mx-auto sm:hidden" />
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+                  Expense Details
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {detailExpense.category}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailExpense(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="rounded-2xl bg-rose-50/80 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-800/60 p-4 text-center">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-rose-600 dark:text-rose-400">
+                Amount Spent
+              </p>
+              <p className="text-2xl font-bold text-rose-600 dark:text-rose-400 tabular-nums mt-1">
+                -{formatCurrency(detailExpense.amount)}
+              </p>
+            </div>
+
+            <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 p-3.5">
+              <p className="text-[11px] font-semibold uppercase text-slate-400 dark:text-slate-500">
+                Description
+              </p>
+              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 mt-1 break-words">
+                {detailExpense.description || detailExpense.category}
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800 text-sm">
+              <div className="flex items-center justify-between px-3.5 py-2.5">
+                <span className="text-slate-500 dark:text-slate-400">Category</span>
+                <span className="font-semibold text-slate-900 dark:text-slate-100">
+                  {detailExpense.category}
+                </span>
+              </div>
+              <div className="flex items-center justify-between px-3.5 py-2.5">
+                <span className="text-slate-500 dark:text-slate-400">Account</span>
+                <span className="font-semibold text-slate-900 dark:text-slate-100">
+                  {getSourceName(detailExpense.accountId)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between px-3.5 py-2.5">
+                <span className="text-slate-500 dark:text-slate-400">Fund Source</span>
+                <FundSourceBadge fundSource={detailExpense.fundSource} />
+              </div>
+              <div className="flex items-center justify-between px-3.5 py-2.5">
+                <span className="text-slate-500 dark:text-slate-400">Date</span>
+                <span className="font-semibold text-slate-900 dark:text-slate-100">
+                  {formatDateReadable(detailExpense.date)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between px-3.5 py-2.5">
+                <span className="text-slate-500 dark:text-slate-400">Time Added</span>
+                <span className="font-semibold text-slate-900 dark:text-slate-100">
+                  {detailExpense.time || 'Not recorded'}
+                </span>
+              </div>
+              {(detailExpense.frequency || detailExpense.recurring) && (
+                <div className="flex items-center justify-between px-3.5 py-2.5">
+                  <span className="text-slate-500 dark:text-slate-400">Frequency</span>
+                  <span className="font-semibold text-indigo-600 dark:text-indigo-400">
+                    {detailExpense.frequency || 'Recurring'}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Total Money (All Resources) Before & After */}
+            <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50 p-3.5 space-y-2">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Total Money (All Resources)
+              </p>
+              {detailExpense.totalBalanceBefore !== null &&
+              detailExpense.totalBalanceBefore !== undefined &&
+              detailExpense.totalBalanceAfter !== null &&
+              detailExpense.totalBalanceAfter !== undefined ? (
+                <div className="space-y-1.5 text-sm">
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500 dark:text-slate-400">Before Expense</span>
+                    <span className="font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                      {formatCurrency(detailExpense.totalBalanceBefore)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500 dark:text-slate-400">Deducted</span>
+                    <span className="font-semibold text-rose-600 dark:text-rose-400 tabular-nums">
+                      -{formatCurrency(detailExpense.amount)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between pt-1.5 border-t border-slate-200/80 dark:border-slate-700">
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">
+                      After Expense
+                    </span>
+                    <span className="font-bold text-indigo-600 dark:text-indigo-400 tabular-nums">
+                      {formatCurrency(detailExpense.totalBalanceAfter)}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Not recorded for older entries
+                </p>
+              )}
+            </div>
+
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setDetailExpense(null)}
+                className="flex-1 px-4 py-2.5 rounded-xl text-sm font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = detailExpense;
+                  setDetailExpense(null);
+                  openEditModal(target);
+                }}
+                className="flex-1 px-4 py-2.5 rounded-xl text-sm font-medium bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer"
+              >
+                Edit Expense
+              </button>
+            </div>
           </div>
         </div>
       )}

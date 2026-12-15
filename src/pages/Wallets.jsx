@@ -22,6 +22,30 @@ const TYPE_META = {
   CASH: { label: 'Physical Cash', icon: Banknote, defaultColor: '#10b981' },
 };
 
+const formatDateReadable = (val) => {
+  const ymd = val ? String(val).split('T')[0] : '';
+  if (!ymd) return '';
+  const [y, m, d] = ymd.split('-').map(Number);
+  if (!y || !m || !d) return ymd;
+  return new Date(y, m - 1, d).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+};
+
+const formatTxTime = (tx) => {
+  if (tx?.time) return tx.time;
+  if (!tx?.createdAt) return 'Not recorded';
+  const d = new Date(tx.createdAt);
+  if (Number.isNaN(d.getTime())) return 'Not recorded';
+  const h24 = d.getHours();
+  const m = String(d.getMinutes()).padStart(2, '0');
+  const period = h24 >= 12 ? 'PM' : 'AM';
+  const h12 = h24 % 12 || 12;
+  return `${h12}:${m} ${period}`;
+};
+
 export default function Wallets() {
   const {
     dataLoading,
@@ -73,6 +97,7 @@ export default function Wallets() {
   const [submitting, setSubmitting] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
   const [pageError, setPageError] = useState('');
+  const [selectedTransaction, setSelectedTransaction] = useState(null);
 
   const handleQuickAddCash = async (e) => {
     e.preventDefault();
@@ -437,7 +462,8 @@ export default function Wallets() {
               return (
                 <div
                   key={tx._id}
-                  className="py-3 flex items-center justify-between gap-3"
+                  onClick={() => setSelectedTransaction(tx)}
+                  className="py-3 px-2 -mx-2 rounded-xl flex items-center justify-between gap-3 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div
@@ -466,6 +492,7 @@ export default function Wallets() {
                       </div>
                       <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">
                         {tx.description || tx.type} &middot; {dateStr}
+                        {tx.time ? ` · ${tx.time}` : ''}
                       </p>
                     </div>
                   </div>
@@ -800,6 +827,163 @@ export default function Wallets() {
           </div>
         </div>
       )}
+      {/* Transaction Details Modal */}
+      {selectedTransaction && (() => {
+        const isDeposit = selectedTransaction.type === 'DEPOSIT';
+        const isTransfer = selectedTransaction.type === 'TRANSFER';
+        const fromName = selectedTransaction.accountId?.name || 'Account';
+        const fromType = selectedTransaction.accountId?.type || '';
+        const toName = selectedTransaction.toAccountId?.name || 'Account';
+
+        return (
+          <div
+            onClick={() => setSelectedTransaction(null)}
+            className="fixed inset-0 z-50 bg-slate-900/50 dark:bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl shadow-xl border border-slate-200/80 dark:border-slate-800 p-5 sm:p-6 space-y-4"
+            >
+              <div className="w-10 h-1 rounded-full bg-slate-200 dark:bg-slate-700 mx-auto sm:hidden" />
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+                    Transaction Details
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {isTransfer
+                      ? 'Internal Transfer'
+                      : isDeposit
+                        ? 'Wallet Deposit'
+                        : 'Wallet Withdrawal'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedTransaction(null)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div
+                className={`rounded-2xl border p-4 text-center ${
+                  isDeposit
+                    ? 'bg-emerald-50/80 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-800/60'
+                    : isTransfer
+                      ? 'bg-indigo-50/80 dark:bg-indigo-950/35 border-indigo-200 dark:border-indigo-800/60'
+                      : 'bg-rose-50/80 dark:bg-rose-950/35 border-rose-200 dark:border-rose-800/60'
+                }`}
+              >
+                <span
+                  className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider mb-1.5 ${
+                    isDeposit
+                      ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/60 dark:text-emerald-300'
+                      : isTransfer
+                        ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/60 dark:text-indigo-300'
+                        : 'bg-rose-100 text-rose-700 dark:bg-rose-900/60 dark:text-rose-300'
+                  }`}
+                >
+                  {isDeposit ? 'Deposit' : isTransfer ? 'Transfer' : 'Withdrawal'}
+                </span>
+                <p
+                  className={`text-2xl font-bold tabular-nums ${
+                    isDeposit
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : isTransfer
+                        ? 'text-indigo-600 dark:text-indigo-400'
+                        : 'text-rose-600 dark:text-rose-400'
+                  }`}
+                >
+                  {isDeposit ? '+' : isTransfer ? '' : '-'}
+                  {formatCurrency(selectedTransaction.amount)}
+                </p>
+              </div>
+
+              <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 p-3.5">
+                <p className="text-[11px] font-semibold uppercase text-slate-400 dark:text-slate-500">
+                  Description
+                </p>
+                <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 mt-1 break-words">
+                  {selectedTransaction.description?.trim() || 'No description provided'}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800 text-sm">
+                <div className="flex items-center justify-between px-3.5 py-2.5">
+                  <span className="text-slate-500 dark:text-slate-400">
+                    {isTransfer ? 'Route' : 'Account'}
+                  </span>
+                  <span className="font-semibold text-slate-900 dark:text-slate-100">
+                    {isTransfer
+                      ? `${fromName} → ${toName}`
+                      : fromType
+                        ? `${fromName} (${fromType})`
+                        : fromName}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between px-3.5 py-2.5">
+                  <span className="text-slate-500 dark:text-slate-400">Fund Source</span>
+                  {isTransfer ? (
+                    <span className="font-semibold text-indigo-600 dark:text-indigo-400">
+                      Internal Transfer
+                    </span>
+                  ) : (
+                    <FundSourceBadge fundSource={selectedTransaction.fundSource} />
+                  )}
+                </div>
+                <div className="flex items-center justify-between px-3.5 py-2.5">
+                  <span className="text-slate-500 dark:text-slate-400">Category</span>
+                  <span className="font-semibold text-slate-900 dark:text-slate-100">
+                    {selectedTransaction.category || (isTransfer ? 'Transfer' : 'General')}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between px-3.5 py-2.5">
+                  <span className="text-slate-500 dark:text-slate-400">Date & Time</span>
+                  <span className="font-semibold text-slate-900 dark:text-slate-100">
+                    {formatDateReadable(selectedTransaction.date)} &middot;{' '}
+                    {formatTxTime(selectedTransaction)}
+                  </span>
+                </div>
+              </div>
+
+              {selectedTransaction.totalBalanceBefore !== null &&
+              selectedTransaction.totalBalanceBefore !== undefined &&
+              selectedTransaction.totalBalanceAfter !== null &&
+              selectedTransaction.totalBalanceAfter !== undefined && (
+                <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50 p-3.5 space-y-1.5 text-sm">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Total Money (All Resources)
+                  </p>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500 dark:text-slate-400">Before</span>
+                    <span className="font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                      {formatCurrency(selectedTransaction.totalBalanceBefore)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between pt-1 border-t border-slate-200/80 dark:border-slate-700">
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">
+                      After
+                    </span>
+                    <span className="font-bold text-indigo-600 dark:text-indigo-400 tabular-nums">
+                      {formatCurrency(selectedTransaction.totalBalanceAfter)}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setSelectedTransaction(null)}
+                className="w-full px-4 py-2.5 rounded-xl text-sm font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
