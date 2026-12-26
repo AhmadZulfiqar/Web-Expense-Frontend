@@ -25,7 +25,7 @@ const TYPE_META = {
   CASH: { label: 'Physical Cash', icon: Banknote, defaultColor: '#10b981' },
 };
 
-const DEPOSIT_KIND_PRESETS = [
+const DEPOSIT_KINDS = [
   'Allowance / Family',
   'Salary',
   'Freelance',
@@ -36,7 +36,7 @@ const DEPOSIT_KIND_PRESETS = [
   'Other',
 ];
 
-const WITHDRAW_KIND_PRESETS = [
+const WITHDRAW_KINDS = [
   'ATM / Cash Out',
   'Personal Use',
   'Family / Support',
@@ -45,6 +45,12 @@ const WITHDRAW_KIND_PRESETS = [
   'Shopping',
   'Other',
 ];
+
+const NON_OTHER_PRESETS_LOWER = new Set(
+  [...DEPOSIT_KINDS, ...WITHDRAW_KINDS]
+    .filter((k) => k !== 'Other')
+    .map((k) => k.toLowerCase())
+);
 
 const TYPE_FILTER_OPTIONS = [
   { value: 'ALL', label: 'All' },
@@ -156,6 +162,7 @@ export default function Wallets() {
   const [selectedMonth, setSelectedMonth] = useState(currentMonthKey);
   const [allMonths, setAllMonths] = useState(false);
   const [txTypeFilter, setTxTypeFilter] = useState('ALL');
+  const [kindFilter, setKindFilter] = useState('ALL');
 
   const [showTransfer, setShowTransfer] = useState(false);
   const [fromAccountId, setFromAccountId] = useState('');
@@ -168,7 +175,7 @@ export default function Wallets() {
   const [pageError, setPageError] = useState('');
   const [selectedTransaction, setSelectedTransaction] = useState(null);
 
-  const filteredTransactions = useMemo(() => {
+  const monthAndTypeScoped = useMemo(() => {
     return (accountTransactions || []).filter((tx) => {
       if (!allMonths && getTxMonthKey(tx) !== selectedMonth) {
         return false;
@@ -182,6 +189,106 @@ export default function Wallets() {
       return true;
     });
   }, [accountTransactions, allMonths, selectedMonth, txTypeFilter]);
+
+  const kindChips = useMemo(() => {
+    if (txTypeFilter === 'TRANSFER') return [];
+
+    const customKinds = [];
+    const seenCustom = new Set();
+    let hasUnspecified = false;
+
+    for (const tx of monthAndTypeScoped) {
+      const k = typeof tx.kind === 'string' ? tx.kind.trim() : '';
+      if (!k) {
+        hasUnspecified = true;
+        continue;
+      }
+      const lower = k.toLowerCase();
+      if (lower !== 'other' && !NON_OTHER_PRESETS_LOWER.has(lower) && !seenCustom.has(lower)) {
+        seenCustom.add(lower);
+        customKinds.push({
+          value: k,
+          label: k,
+          tone:
+            String(tx.type || '').toUpperCase() === 'DEPOSIT'
+              ? 'deposit'
+              : String(tx.type || '').toUpperCase() === 'WITHDRAWAL'
+                ? 'withdraw'
+                : 'neutral',
+        });
+      }
+    }
+
+    const chips = [{ value: 'ALL', label: 'All Kinds', tone: 'neutral' }];
+    if (txTypeFilter === 'DEPOSIT') {
+      DEPOSIT_KINDS.filter((k) => k !== 'Other').forEach((k) =>
+        chips.push({ value: k, label: k, tone: 'deposit' })
+      );
+      customKinds.forEach((c) => chips.push(c));
+      chips.push({ value: 'Other', label: 'Other', tone: 'deposit' });
+    } else if (txTypeFilter === 'WITHDRAWAL') {
+      WITHDRAW_KINDS.filter((k) => k !== 'Other').forEach((k) =>
+        chips.push({ value: k, label: k, tone: 'withdraw' })
+      );
+      customKinds.forEach((c) => chips.push(c));
+      chips.push({ value: 'Other', label: 'Other', tone: 'withdraw' });
+    } else {
+      DEPOSIT_KINDS.filter((k) => k !== 'Other').forEach((k) =>
+        chips.push({ value: k, label: k, tone: 'deposit' })
+      );
+      WITHDRAW_KINDS.filter((k) => k !== 'Other').forEach((k) =>
+        chips.push({ value: k, label: k, tone: 'withdraw' })
+      );
+      customKinds.forEach((c) => chips.push(c));
+      chips.push({ value: 'Other', label: 'Other', tone: 'neutral' });
+    }
+
+    if (hasUnspecified) {
+      chips.push({ value: 'UNSPECIFIED', label: 'Unspecified', tone: 'neutral' });
+    }
+
+    return chips;
+  }, [monthAndTypeScoped, txTypeFilter]);
+
+  const handleTypeFilterChange = (nextType) => {
+    setTxTypeFilter(nextType);
+    if (nextType === 'TRANSFER') {
+      setKindFilter('ALL');
+      return;
+    }
+    if (kindFilter === 'ALL' || kindFilter === 'UNSPECIFIED' || kindFilter === 'Other') {
+      return;
+    }
+    const lower = kindFilter.trim().toLowerCase();
+    const validForDeposit = DEPOSIT_KINDS.some((k) => k.toLowerCase() === lower);
+    const validForWithdraw = WITHDRAW_KINDS.some((k) => k.toLowerCase() === lower);
+    const hasCustomInNext = (accountTransactions || []).some((tx) => {
+      if (!allMonths && getTxMonthKey(tx) !== selectedMonth) return false;
+      if (nextType !== 'ALL' && String(tx.type || '').toUpperCase() !== nextType) return false;
+      return (tx.kind || '').trim().toLowerCase() === lower;
+    });
+    if (
+      (nextType === 'DEPOSIT' && !validForDeposit && !hasCustomInNext) ||
+      (nextType === 'WITHDRAWAL' && !validForWithdraw && !hasCustomInNext)
+    ) {
+      setKindFilter('ALL');
+    }
+  };
+
+  const filteredTransactions = useMemo(() => {
+    if (kindFilter === 'ALL') return monthAndTypeScoped;
+    return monthAndTypeScoped.filter((tx) => {
+      const k = typeof tx.kind === 'string' ? tx.kind.trim() : '';
+      if (kindFilter === 'UNSPECIFIED') {
+        return !k;
+      }
+      if (kindFilter === 'Other') {
+        const lower = k.toLowerCase();
+        return lower === 'other' || (k !== '' && !NON_OTHER_PRESETS_LOWER.has(lower));
+      }
+      return k.toLowerCase() === kindFilter.trim().toLowerCase();
+    });
+  }, [monthAndTypeScoped, kindFilter]);
 
   const filteredSummary = useMemo(() => {
     let inTotal = 0;
@@ -596,7 +703,7 @@ export default function Wallets() {
                 <button
                   key={opt.value}
                   type="button"
-                  onClick={() => setTxTypeFilter(opt.value)}
+                  onClick={() => handleTypeFilterChange(opt.value)}
                   className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer ${
                     active
                       ? 'bg-indigo-600 text-white shadow-xs'
@@ -629,28 +736,80 @@ export default function Wallets() {
           </div>
         </div>
 
+        {/* Kind / Tag Filter Row */}
+        {txTypeFilter !== 'TRANSFER' && kindChips.length > 0 && (
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+            {kindChips.map((chip) => {
+              const active =
+                kindFilter.toLowerCase() === chip.value.toLowerCase();
+              const activeClass =
+                chip.tone === 'deposit'
+                  ? 'bg-emerald-600 border-emerald-600 text-white'
+                  : chip.tone === 'withdraw'
+                    ? 'bg-rose-600 border-rose-600 text-white'
+                    : 'bg-indigo-600 border-indigo-600 text-white';
+              return (
+                <button
+                  key={chip.value}
+                  type="button"
+                  onClick={() =>
+                    setKindFilter((prev) =>
+                      prev.toLowerCase() === chip.value.toLowerCase() &&
+                      chip.value !== 'ALL'
+                        ? 'ALL'
+                        : chip.value
+                    )
+                  }
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    active
+                      ? activeClass
+                      : 'bg-slate-50 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         {filteredTransactions.length === 0 ? (
           <div className="py-8 text-center space-y-2.5">
             <p className="text-sm text-slate-500 dark:text-slate-400">
-              {allMonths
-                ? 'No matching wallet transactions found.'
-                : `No transactions in ${formatMonthLabel(selectedMonth)}.`}
+              {kindFilter !== 'ALL'
+                ? `No "${
+                    kindFilter === 'UNSPECIFIED' ? 'Unspecified' : kindFilter
+                  }" transactions${
+                    allMonths ? '' : ` in ${formatMonthLabel(selectedMonth)}`
+                  }.`
+                : allMonths
+                  ? 'No matching wallet transactions found.'
+                  : `No transactions in ${formatMonthLabel(selectedMonth)}.`}
             </p>
-            <div className="flex items-center justify-center gap-2">
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {kindFilter !== 'ALL' && (
+                <button
+                  type="button"
+                  onClick={() => setKindFilter('ALL')}
+                  className="px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-950 text-xs font-medium text-indigo-700 dark:text-indigo-300 transition-colors cursor-pointer"
+                >
+                  Clear Kind Filter
+                </button>
+              )}
               {!allMonths && (
                 <button
                   type="button"
                   onClick={() => setAllMonths(true)}
                   className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
                 >
-                  Show All Months
+                  View All Months
                 </button>
               )}
               {txTypeFilter !== 'ALL' && (
                 <button
                   type="button"
-                  onClick={() => setTxTypeFilter('ALL')}
-                  className="px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-950 text-xs font-medium text-indigo-700 dark:text-indigo-300 transition-colors cursor-pointer"
+                  onClick={() => handleTypeFilterChange('ALL')}
+                  className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
                 >
                   Clear Type Filter
                 </button>
@@ -711,8 +870,18 @@ export default function Wallets() {
                           {isTransfer ? `${fromName} → ${toName}` : fromName}
                         </p>
                         {kindText && (
-                          <span
-                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0 ${
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setKindFilter((prev) =>
+                                prev.toLowerCase() === kindText.toLowerCase()
+                                  ? 'ALL'
+                                  : kindText
+                              );
+                            }}
+                            title="Filter by this kind"
+                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0 cursor-pointer transition-opacity hover:opacity-80 ${
                               isDeposit
                                 ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
                                 : isTransfer
@@ -721,7 +890,7 @@ export default function Wallets() {
                             }`}
                           >
                             {kindText}
-                          </span>
+                          </button>
                         )}
                       </div>
                       <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">
@@ -916,8 +1085,8 @@ export default function Wallets() {
                 </label>
                 <div className="flex flex-wrap gap-1.5">
                   {(txModal.mode === 'deposit'
-                    ? DEPOSIT_KIND_PRESETS
-                    : WITHDRAW_KIND_PRESETS
+                    ? DEPOSIT_KINDS
+                    : WITHDRAW_KINDS
                   ).map((preset) => {
                     const active = txKindPreset === preset;
                     return (
