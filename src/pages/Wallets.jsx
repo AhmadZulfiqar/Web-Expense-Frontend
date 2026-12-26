@@ -11,6 +11,7 @@ import {
   Landmark,
   Smartphone,
 } from 'lucide-react';
+import BalanceSnapshotCard from '../components/BalanceSnapshotCard';
 import FundSourceBadge from '../components/FundSourceBadge';
 import FundSourceSelector from '../components/FundSourceSelector';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -948,30 +949,13 @@ export default function Wallets() {
                 </div>
               </div>
 
-              {selectedTransaction.totalBalanceBefore !== null &&
-              selectedTransaction.totalBalanceBefore !== undefined &&
-              selectedTransaction.totalBalanceAfter !== null &&
-              selectedTransaction.totalBalanceAfter !== undefined && (
-                <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50 p-3.5 space-y-1.5 text-sm">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    Total Money (All Resources)
-                  </p>
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-500 dark:text-slate-400">Before</span>
-                    <span className="font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
-                      {formatCurrency(selectedTransaction.totalBalanceBefore)}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between pt-1 border-t border-slate-200/80 dark:border-slate-700">
-                    <span className="font-semibold text-slate-700 dark:text-slate-200">
-                      After
-                    </span>
-                    <span className="font-bold text-indigo-600 dark:text-indigo-400 tabular-nums">
-                      {formatCurrency(selectedTransaction.totalBalanceAfter)}
-                    </span>
-                  </div>
-                </div>
-              )}
+              {/* Balance Snapshot (Individual Wallets Before & After) */}
+              <BalanceSnapshotCard
+                item={selectedTransaction}
+                formatCurrency={formatCurrency}
+                accountName={isTransfer ? `${fromName} → ${toName}` : fromName}
+                mode="transaction"
+              />
 
               <button
                 type="button"

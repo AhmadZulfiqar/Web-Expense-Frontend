@@ -13,6 +13,7 @@ import {
   Calendar,
   RotateCcw,
 } from 'lucide-react';
+import BalanceSnapshotCard from '../components/BalanceSnapshotCard';
 import CategoryIcon from '../components/CategoryIcon';
 import FundSourceBadge from '../components/FundSourceBadge';
 import FundSourceSelector from '../components/FundSourceSelector';
@@ -900,43 +901,13 @@ export default function Expenses() {
               )}
             </div>
 
-            {/* Total Money (All Resources) Before & After */}
-            <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50 p-3.5 space-y-2">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                Total Money (All Resources)
-              </p>
-              {detailExpense.totalBalanceBefore !== null &&
-              detailExpense.totalBalanceBefore !== undefined &&
-              detailExpense.totalBalanceAfter !== null &&
-              detailExpense.totalBalanceAfter !== undefined ? (
-                <div className="space-y-1.5 text-sm">
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-500 dark:text-slate-400">Before Expense</span>
-                    <span className="font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
-                      {formatCurrency(detailExpense.totalBalanceBefore)}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-500 dark:text-slate-400">Deducted</span>
-                    <span className="font-semibold text-rose-600 dark:text-rose-400 tabular-nums">
-                      -{formatCurrency(detailExpense.amount)}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between pt-1.5 border-t border-slate-200/80 dark:border-slate-700">
-                    <span className="font-semibold text-slate-700 dark:text-slate-200">
-                      After Expense
-                    </span>
-                    <span className="font-bold text-indigo-600 dark:text-indigo-400 tabular-nums">
-                      {formatCurrency(detailExpense.totalBalanceAfter)}
-                    </span>
-                  </div>
-                </div>
-              ) : (
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Not recorded for older entries
-                </p>
-              )}
-            </div>
+            {/* Balance Snapshot (Individual Wallets Before & After) */}
+            <BalanceSnapshotCard
+              item={detailExpense}
+              formatCurrency={formatCurrency}
+              accountName={getSourceName(detailExpense.accountId)}
+              mode="expense"
+            />
 
             <div className="flex gap-2 pt-1">
               <button

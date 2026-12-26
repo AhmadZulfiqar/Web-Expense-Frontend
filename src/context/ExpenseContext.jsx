@@ -44,7 +44,52 @@ const ACCOUNT_COLORS = [
   { name: 'Violet', value: '#8b5cf6' },
 ];
 
+const SNAPSHOT_CACHE_KEY = 'spendwise_wallet_snapshots';
+
 const roundCurrency = (num) => Math.round((Number(num) + Number.EPSILON) * 100) / 100;
+
+const buildClientWalletSnapshots = (accountsList = [], deltasById = {}) => {
+  const before = (accountsList || []).map((acc) => ({
+    accountId: acc._id,
+    name: acc.name,
+    type: acc.type,
+    balance: roundCurrency(acc.balance),
+  }));
+  const after = before.map((w) => ({
+    ...w,
+    balance: roundCurrency(w.balance + Number(deltasById[String(w.accountId)] || 0)),
+  }));
+  return { before, after };
+};
+
+const readSnapshotCache = () => {
+  try {
+    const raw = localStorage.getItem(SNAPSHOT_CACHE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+};
+
+const cacheWalletSnapshot = (txId, walletSnapshots) => {
+  if (!txId || !walletSnapshots?.before?.length) return;
+  try {
+    const cache = readSnapshotCache();
+    cache[String(txId)] = walletSnapshots;
+    localStorage.setItem(SNAPSHOT_CACHE_KEY, JSON.stringify(cache));
+  } catch {
+    // Ignore storage errors
+  }
+};
+
+const mergeCachedSnapshots = (items = []) => {
+  const cache = readSnapshotCache();
+  return (items || []).map((item) => {
+    if (item?.walletSnapshots?.before?.length) return item;
+    const cached = cache[String(item?._id)];
+    return cached ? { ...item, walletSnapshots: cached } : item;
+  });
+};
 
 const formatLocalTime12h = (d = new Date()) => {
   const hours24 = d.getHours();
@@ -142,7 +187,7 @@ export function ExpenseProvider({ children }) {
 
   const refreshAccountTransactions = useCallback(async () => {
     const data = await apiRequest('/accounts/transactions');
-    setAccountTransactions(data.transactions || []);
+    setAccountTransactions(mergeCachedSnapshots(data.transactions || []));
     return data;
   }, []);
 
@@ -174,7 +219,7 @@ export function ExpenseProvider({ children }) {
 
     const qs = params.toString();
     const data = await apiRequest(`/expenses${qs ? `?${qs}` : ''}`);
-    setExpenses(data.expenses || []);
+    setExpenses(mergeCachedSnapshots(data.expenses || []));
     return data;
   }, []);
 
@@ -279,17 +324,28 @@ export function ExpenseProvider({ children }) {
     { amount, description, category, date, fundSource = 'allowance', time }
   ) => {
     try {
-      await apiRequest(`/accounts/${accountId}/deposit`, {
+      const numericAmount = Number(amount);
+      const clientWalletSnapshots = buildClientWalletSnapshots(accounts, {
+        [String(accountId)]: numericAmount,
+      });
+      const data = await apiRequest(`/accounts/${accountId}/deposit`, {
         method: 'POST',
         body: {
-          amount: Number(amount),
+          amount: numericAmount,
           description,
           category,
           date,
           fundSource,
           time: time || formatLocalTime12h(),
+          walletSnapshots: clientWalletSnapshots,
         },
       });
+      cacheWalletSnapshot(
+        data?.transaction?._id,
+        data?.transaction?.walletSnapshots?.before?.length
+          ? data.transaction.walletSnapshots
+          : clientWalletSnapshots
+      );
       await Promise.all([
         refreshAccounts(),
         refreshAccountTransactions(),
@@ -306,17 +362,28 @@ export function ExpenseProvider({ children }) {
     { amount, description, category, date, fundSource = 'allowance', time }
   ) => {
     try {
-      await apiRequest(`/accounts/${accountId}/withdraw`, {
+      const numericAmount = Number(amount);
+      const clientWalletSnapshots = buildClientWalletSnapshots(accounts, {
+        [String(accountId)]: -numericAmount,
+      });
+      const data = await apiRequest(`/accounts/${accountId}/withdraw`, {
         method: 'POST',
         body: {
-          amount: Number(amount),
+          amount: numericAmount,
           description,
           category,
           date,
           fundSource,
           time: time || formatLocalTime12h(),
+          walletSnapshots: clientWalletSnapshots,
         },
       });
+      cacheWalletSnapshot(
+        data?.transaction?._id,
+        data?.transaction?.walletSnapshots?.before?.length
+          ? data.transaction.walletSnapshots
+          : clientWalletSnapshots
+      );
       await Promise.all([
         refreshAccounts(),
         refreshAccountTransactions(),
@@ -337,17 +404,29 @@ export function ExpenseProvider({ children }) {
     time,
   }) => {
     try {
-      await apiRequest('/accounts/transfer', {
+      const numericAmount = Number(amount);
+      const clientWalletSnapshots = buildClientWalletSnapshots(accounts, {
+        [String(fromAccountId)]: -numericAmount,
+        [String(toAccountId)]: numericAmount,
+      });
+      const data = await apiRequest('/accounts/transfer', {
         method: 'POST',
         body: {
           fromAccountId,
           toAccountId,
-          amount: Number(amount),
+          amount: numericAmount,
           description,
           date,
           time: time || formatLocalTime12h(),
+          walletSnapshots: clientWalletSnapshots,
         },
       });
+      cacheWalletSnapshot(
+        data?.transaction?._id,
+        data?.transaction?.walletSnapshots?.before?.length
+          ? data.transaction.walletSnapshots
+          : clientWalletSnapshots
+      );
       await Promise.all([refreshAccounts(), refreshAccountTransactions()]);
       return { ok: true };
     } catch (error) {
@@ -375,19 +454,30 @@ export function ExpenseProvider({ children }) {
     time,
   }) => {
     try {
+      const numericAmount = Number(amount);
       const expenseTime = time || formatLocalTime12h();
+      const clientWalletSnapshots = buildClientWalletSnapshots(accounts, {
+        [String(accountId)]: -numericAmount,
+      });
       const data = await apiRequest('/expenses', {
         method: 'POST',
         body: {
           accountId,
-          amount: Number(amount),
+          amount: numericAmount,
           category,
           description,
           date,
           fundSource,
           time: expenseTime,
+          walletSnapshots: clientWalletSnapshots,
         },
       });
+      cacheWalletSnapshot(
+        data?.expense?._id,
+        data?.expense?.walletSnapshots?.before?.length
+          ? data.expense.walletSnapshots
+          : clientWalletSnapshots
+      );
       await Promise.all([
         refreshAccounts(),
         refreshExpenses(),
@@ -404,9 +494,10 @@ export function ExpenseProvider({ children }) {
     { accountId, amount, category, description, date, fundSource = 'allowance', time }
   ) => {
     try {
+      const numericAmount = Number(amount);
       const body = {
         accountId,
-        amount: Number(amount),
+        amount: numericAmount,
         category,
         description,
         date,
@@ -419,6 +510,22 @@ export function ExpenseProvider({ children }) {
         method: 'PUT',
         body,
       });
+      const existingExp = expenses.find((e) => String(e._id) === String(id));
+      if (data?.expense?.walletSnapshots?.before?.length) {
+        cacheWalletSnapshot(id, data.expense.walletSnapshots);
+      } else if (existingExp?.walletSnapshots?.before?.length) {
+        const updatedAfter = existingExp.walletSnapshots.before.map((w) => ({
+          ...w,
+          balance:
+            String(w.accountId) === String(accountId)
+              ? roundCurrency(w.balance - numericAmount)
+              : roundCurrency(w.balance),
+        }));
+        cacheWalletSnapshot(id, {
+          before: existingExp.walletSnapshots.before,
+          after: updatedAfter,
+        });
+      }
       await Promise.all([
         refreshAccounts(),
         refreshExpenses(),
@@ -492,18 +599,34 @@ export function ExpenseProvider({ children }) {
     note,
   }) => {
     try {
+      const numericAmount = Number(amount);
+      const targetAccountId =
+        walletId || accounts.find((acc) => acc.type === 'CASH')?._id || '';
+      const clientWalletSnapshots = buildClientWalletSnapshots(
+        accounts,
+        targetAccountId
+          ? { [String(targetAccountId)]: type === 'given' ? -numericAmount : numericAmount }
+          : {}
+      );
       const data = await apiRequest('/loans', {
         method: 'POST',
         body: {
           type,
           personName,
-          amount: Number(amount),
+          amount: numericAmount,
           walletId: walletId || null,
           fundSource,
           date,
           note,
+          walletSnapshots: clientWalletSnapshots,
         },
       });
+      cacheWalletSnapshot(
+        data?.transaction?._id,
+        data?.transaction?.walletSnapshots?.before?.length
+          ? data.transaction.walletSnapshots
+          : clientWalletSnapshots
+      );
       await Promise.all([
         refreshAccounts(),
         refreshAccountTransactions(),
@@ -518,15 +641,33 @@ export function ExpenseProvider({ children }) {
 
   const repayLoan = async (loanId, { amount, walletId, date, note }) => {
     try {
+      const numericAmount = Number(amount);
+      const loanObj = loans.find((l) => String(l._id) === String(loanId));
+      const resolvedWalletId =
+        walletId !== undefined ? walletId : loanObj?.walletId?._id || loanObj?.walletId;
+      const targetAccountId =
+        resolvedWalletId || accounts.find((acc) => acc.type === 'CASH')?._id || '';
+      const deltaSign = loanObj?.type === 'given' ? 1 : -1;
+      const clientWalletSnapshots = buildClientWalletSnapshots(
+        accounts,
+        targetAccountId ? { [String(targetAccountId)]: deltaSign * numericAmount } : {}
+      );
       const data = await apiRequest(`/loans/${loanId}/repay`, {
         method: 'POST',
         body: {
-          amount: Number(amount),
+          amount: numericAmount,
           walletId: walletId || null,
           date,
           note,
+          walletSnapshots: clientWalletSnapshots,
         },
       });
+      cacheWalletSnapshot(
+        data?.transaction?._id,
+        data?.transaction?.walletSnapshots?.before?.length
+          ? data.transaction.walletSnapshots
+          : clientWalletSnapshots
+      );
       await Promise.all([
         refreshAccounts(),
         refreshAccountTransactions(),
