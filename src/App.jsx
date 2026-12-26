@@ -7,6 +7,7 @@ import Dashboard from './pages/Dashboard';
 import Expenses from './pages/Expenses';
 import Loans from './pages/Loans';
 import Login from './pages/Login';
+import Profile from './pages/Profile';
 import Wallets from './pages/Wallets';
 
 function FullScreenLoader() {
@@ -48,6 +49,7 @@ export default function App() {
         <Route path="/expenses" element={<Expenses />} />
         <Route path="/loans" element={<Loans />} />
         <Route path="/analytics" element={<Analytics />} />
+        <Route path="/profile" element={<Profile />} />
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />

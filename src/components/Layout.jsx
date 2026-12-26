@@ -1,4 +1,5 @@
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { useState } from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutGrid,
   Wallet,
@@ -9,7 +10,10 @@ import {
   WalletCards,
   Sun,
   Moon,
+  AlertTriangle,
+  X,
 } from 'lucide-react';
+import LoadingSpinner from './LoadingSpinner';
 import { useExpense } from '../context/ExpenseContext';
 import { useTheme } from '../context/ThemeContext';
 
@@ -22,20 +26,62 @@ const NAV_ITEMS = [
 ];
 
 export default function Layout({ children }) {
-  const { user, totalBalance, cash, totalWalletBalance, logout, formatCurrency } =
-    useExpense();
+  const {
+    user,
+    totalBalance,
+    cash,
+    totalWalletBalance,
+    logout,
+    formatCurrency,
+    isSyncing,
+    syncError,
+    clearSyncError,
+  } = useExpense();
   const { isDark, toggleTheme } = useTheme();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const isDashboard = pathname === '/';
+  const isProfile = pathname === '/profile';
+  const [loggingOut, setLoggingOut] = useState(false);
 
-  const handleLogout = () => {
-    logout();
-    navigate('/login');
+  const userInitial = (
+    user?.name?.trim()?.[0] ||
+    user?.email?.[0] ||
+    'U'
+  ).toUpperCase();
+
+  const handleLogout = async () => {
+    setLoggingOut(true);
+    try {
+      await logout();
+      navigate('/login');
+    } finally {
+      setLoggingOut(false);
+    }
   };
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col md:flex-row transition-colors duration-200">
+      {syncError && (
+        <div
+          role="alert"
+          className="fixed top-4 right-4 z-50 max-w-sm rounded-xl bg-rose-600 text-white shadow-lg px-4 py-3 flex items-start gap-2.5 text-xs"
+        >
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <div className="flex-1">
+            <p className="font-bold">Sync Failed</p>
+            <p className="text-rose-100 mt-0.5">{syncError}</p>
+          </div>
+          <button
+            type="button"
+            onClick={clearSyncError}
+            aria-label="Dismiss error"
+            className="p-0.5 rounded hover:bg-rose-500 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
       {/* Desktop Sidebar */}
       <aside className="hidden md:flex md:flex-col md:w-64 md:fixed md:inset-y-0 bg-white dark:bg-slate-900 border-r border-slate-200/80 dark:border-slate-800 z-30 transition-colors duration-200">
         <div className="flex items-center gap-2.5 px-6 h-16 border-b border-slate-100 dark:border-slate-800">
@@ -70,6 +116,14 @@ export default function Layout({ children }) {
 
         {/* Desktop Nav Links */}
         <nav className={`flex-1 px-3 space-y-1 ${isDashboard ? 'pt-4 pb-2' : 'py-2'}`}>
+          {isSyncing && (
+            <div className="mx-1 mb-2 px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/60 flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
+              <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                Syncing changes...
+              </span>
+            </div>
+          )}
           {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
             <NavLink
               key={to}
@@ -110,21 +164,36 @@ export default function Layout({ children }) {
           </button>
 
           <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-slate-800 dark:text-slate-100 truncate">
-                {user?.name || 'Guest User'}
-              </p>
-              <p className="text-xs text-slate-400 dark:text-slate-500 truncate">
-                {user?.email || 'demo@expensetracker.app'}
-              </p>
-            </div>
+            <Link
+              to="/profile"
+              className={`flex items-center gap-2.5 min-w-0 flex-1 rounded-xl p-1 -m-1 transition-colors hover:bg-slate-100 dark:hover:bg-slate-800/70 ${
+                isProfile ? 'bg-indigo-50/70 dark:bg-indigo-950/40' : ''
+              }`}
+            >
+              <span className="w-9 h-9 rounded-full bg-indigo-600 dark:bg-indigo-500 text-white text-sm font-bold flex items-center justify-center shrink-0 ring-2 ring-indigo-600/20">
+                {userInitial}
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-slate-800 dark:text-slate-100 truncate">
+                  {user?.name || 'Guest User'}
+                </p>
+                <p className="text-xs text-slate-400 dark:text-slate-500 truncate">
+                  {user?.email || 'demo@expensetracker.app'}
+                </p>
+              </div>
+            </Link>
             <button
               type="button"
               onClick={handleLogout}
+              disabled={loggingOut}
               title="Sign out"
-              className="p-2 rounded-lg text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
+              className="p-2 rounded-lg text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-50 transition-colors cursor-pointer"
             >
-              <LogOut className="w-4 h-4" />
+              {loggingOut ? (
+                <LoadingSpinner variant="inline" />
+              ) : (
+                <LogOut className="w-4 h-4" />
+              )}
             </button>
           </div>
         </div>
@@ -141,9 +210,18 @@ export default function Layout({ children }) {
           </span>
         </div>
 
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-400 truncate max-w-[140px] tabular-nums">
-            {formatCurrency(totalBalance)}
+        <div className="flex items-center gap-2 shrink-0">
+          <span
+            className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-400 border truncate max-w-[140px] tabular-nums ${
+              isSyncing
+                ? 'border-indigo-300 dark:border-indigo-700'
+                : 'border-transparent'
+            }`}
+          >
+            {isSyncing && (
+              <span className="w-1.5 h-1.5 rounded-full bg-indigo-600 dark:bg-indigo-400 animate-pulse shrink-0" />
+            )}
+            <span className="truncate">{formatCurrency(totalBalance)}</span>
           </span>
           <button
             type="button"
@@ -157,14 +235,18 @@ export default function Layout({ children }) {
               <Moon className="w-4 h-4 text-indigo-600" />
             )}
           </button>
-          <button
-            type="button"
-            onClick={handleLogout}
-            aria-label="Sign out"
-            className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer shrink-0"
+          <Link
+            to="/profile"
+            aria-label="Open profile"
+            title="Profile"
+            className={`w-9 h-9 rounded-full bg-indigo-600 dark:bg-indigo-500 text-white text-[15px] font-bold flex items-center justify-center shrink-0 transition-transform active:scale-95 ${
+              isProfile
+                ? 'ring-2 ring-indigo-400 ring-offset-2 ring-offset-white dark:ring-offset-slate-900'
+                : 'ring-2 ring-indigo-600/25'
+            }`}
           >
-            <LogOut className="w-4 h-4" />
-          </button>
+            {userInitial}
+          </Link>
         </div>
       </header>
 

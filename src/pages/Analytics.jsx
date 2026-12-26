@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ResponsiveContainer,
   PieChart,
@@ -18,6 +18,7 @@ import {
   Vault,
   ChevronLeft,
   ChevronRight,
+  Flame,
 } from 'lucide-react';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { useExpense } from '../context/ExpenseContext';
@@ -100,6 +101,25 @@ export default function Analytics() {
   const loading = loadedKey !== requestKey;
   const topCategory =
     summary.topCategory || summary.byCategory[0]?.category || 'None';
+
+  const trendStats = useMemo(() => {
+    const items = (summary.trend || []).map((d) => ({
+      label: d.label || d.date || '',
+      value: Number(d.totalSpent ?? d.spent ?? d.amount ?? d.total ?? 0),
+    }));
+    const activeItems = items.filter((i) => i.value > 0);
+    const activeDaysCount = activeItems.length;
+    const peakItem = activeItems.reduce(
+      (best, cur) => (cur.value > (best?.value || 0) ? cur : best),
+      null
+    );
+    const totalFromTrend = activeItems.reduce((s, i) => s + i.value, 0);
+    const dailyAverage =
+      activeDaysCount > 0
+        ? Math.round((Number(summary.totalSpent || 0) || totalFromTrend) / activeDaysCount)
+        : 0;
+    return { peakItem, dailyAverage, activeDaysCount };
+  }, [summary.trend, summary.totalSpent]);
 
   const axisTickColor = isDark ? '#94a3b8' : '#64748b';
   const gridStroke = isDark ? '#1e293b' : '#e2e8f0';
@@ -303,10 +323,18 @@ export default function Analytics() {
             </div>
           </div>
 
-          <div className="min-w-0 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 transition-colors duration-200">
-            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 mb-4">
-              Spending Trend ({period})
-            </h2>
+          <div className="min-w-0 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 transition-colors duration-200 flex flex-col">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                Spending Trend ({period})
+              </h2>
+              {trendStats.peakItem && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-600 border border-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-900/60 tabular-nums">
+                  <Flame className="w-3.5 h-3.5 shrink-0" />
+                  Peak: {formatCurrency(trendStats.peakItem.value)}
+                </span>
+              )}
+            </div>
             <div className="h-72">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart
@@ -329,6 +357,25 @@ export default function Analytics() {
                   <Bar dataKey="totalSpent" fill="#4f46e5" radius={[8, 8, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
+            </div>
+            <div className="grid grid-cols-2 gap-3 mt-4 pt-3.5 border-t border-slate-100 dark:border-slate-800">
+              <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 px-3 py-2.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                  Daily Average
+                </p>
+                <p className="text-sm font-bold text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
+                  {formatCurrency(trendStats.dailyAverage)}
+                </p>
+              </div>
+              <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 px-3 py-2.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                  Active Spend Days
+                </p>
+                <p className="text-sm font-bold text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
+                  {trendStats.activeDaysCount}{' '}
+                  {trendStats.activeDaysCount === 1 ? 'day' : 'days'}
+                </p>
+              </div>
             </div>
           </div>
         </div>

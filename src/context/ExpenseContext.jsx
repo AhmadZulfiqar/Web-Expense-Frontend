@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 
@@ -91,6 +92,106 @@ const mergeCachedSnapshots = (items = []) => {
   });
 };
 
+const DEFAULT_BUDGET_SUMMARY = {
+  netBalance: 0,
+  monthlyAllowance: 4000,
+  previousSavings: 0,
+  realSavings: 0,
+  currentMonthTotal: 0,
+  monthlyTotal: 0,
+  monthlySpent: 0,
+  monthlyWithdrawn: 0,
+  monthlyDeposited: 0,
+  monthlyLeft: 0,
+  combinedAvailable: 0,
+};
+
+const cloneState = (val) => JSON.parse(JSON.stringify(val));
+
+const recomputeOptimisticBudget = ({
+  nextAccounts = [],
+  nextExpenses = [],
+  nextAccountTransactions = [],
+  prevBudget = DEFAULT_BUDGET_SUMMARY,
+  overridePreviousSavings,
+}) => {
+  const netBalance = roundCurrency(
+    nextAccounts.reduce((sum, acc) => sum + Number(acc.balance || 0), 0)
+  );
+  const now = new Date();
+  const monthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const inCurrentMonth = (dateVal) => String(dateVal || '').startsWith(monthPrefix);
+
+  const monthlySpent = roundCurrency(
+    nextExpenses
+      .filter((e) => inCurrentMonth(e.date))
+      .reduce((sum, e) => sum + Number(e.amount || 0), 0)
+  );
+
+  const monthlyWithdrawn = roundCurrency(
+    nextAccountTransactions
+      .filter(
+        (t) =>
+          inCurrentMonth(t.date) &&
+          ['WITHDRAWAL', 'WITHDRAW', 'CASH_WITHDRAW'].includes(
+            String(t.type || '').toUpperCase()
+          )
+      )
+      .reduce((sum, t) => sum + Number(t.amount || 0), 0)
+  );
+
+  const monthlyDeposited = roundCurrency(
+    nextAccountTransactions
+      .filter(
+        (t) =>
+          inCurrentMonth(t.date) &&
+          ['DEPOSIT', 'CASH_ADD'].includes(String(t.type || '').toUpperCase())
+      )
+      .reduce((sum, t) => sum + Number(t.amount || 0), 0)
+  );
+
+  const previousSavings = roundCurrency(
+    overridePreviousSavings !== undefined
+      ? Number(overridePreviousSavings || 0)
+      : Number(prevBudget?.previousSavings || 0)
+  );
+  const monthlyLeft = roundCurrency(netBalance - previousSavings);
+  const currentMonthTotal = roundCurrency(Math.max(0, monthlyLeft) + monthlySpent);
+  const realSavings = roundCurrency(Math.min(previousSavings, Math.max(0, netBalance)));
+  const combinedAvailable = roundCurrency(Math.max(0, netBalance));
+
+  return {
+    ...prevBudget,
+    netBalance,
+    previousSavings,
+    realSavings,
+    currentMonthTotal,
+    monthlyTotal: currentMonthTotal,
+    monthlySpent,
+    monthlyWithdrawn,
+    monthlyDeposited,
+    monthlyLeft,
+    combinedAvailable,
+  };
+};
+
+const recomputeLoanSummary = (nextLoans = []) => {
+  let totalToReceive = 0;
+  let totalToPay = 0;
+  for (const loan of nextLoans) {
+    if (loan.status === 'settled') continue;
+    const remaining = roundCurrency(
+      Math.max(0, Number(loan.amount || 0) - Number(loan.paidAmount || 0))
+    );
+    if (loan.type === 'given') {
+      totalToReceive = roundCurrency(totalToReceive + remaining);
+    } else if (loan.type === 'taken') {
+      totalToPay = roundCurrency(totalToPay + remaining);
+    }
+  }
+  return { totalToReceive, totalToPay };
+};
+
 const formatLocalTime12h = (d = new Date()) => {
   const hours24 = d.getHours();
   const minutes = String(d.getMinutes()).padStart(2, '0');
@@ -147,16 +248,59 @@ export function ExpenseProvider({ children }) {
     totalToReceive: 0,
     totalToPay: 0,
   });
-  const [budgetSummary, setBudgetSummary] = useState({
-    monthlyAllowance: 4000,
-    monthlyTotal: 0,
-    monthlySpent: 0,
-    monthlyLeft: 0,
-    realSavings: 0,
-    previousSavings: 0,
-    currentMonthOpeningAllowance: 0,
-  });
+  const [budgetSummary, setBudgetSummary] = useState(DEFAULT_BUDGET_SUMMARY);
   const [dataLoading, setDataLoading] = useState(false);
+  const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  const [syncError, setSyncError] = useState('');
+  const syncTimerRef = useRef(null);
+
+  const clearSyncError = useCallback(() => {
+    if (syncTimerRef.current) {
+      clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = null;
+    }
+    setSyncError('');
+  }, []);
+
+  const showSyncError = useCallback((message) => {
+    if (syncTimerRef.current) {
+      clearTimeout(syncTimerRef.current);
+    }
+    setSyncError(message || 'Changes could not be saved and were reverted.');
+    syncTimerRef.current = setTimeout(() => {
+      setSyncError('');
+      syncTimerRef.current = null;
+    }, 5500);
+  }, []);
+
+  const captureSnapshot = useCallback(
+    () =>
+      cloneState({
+        accounts,
+        netTotal,
+        accountTransactions,
+        expenses,
+        budgetSummary,
+        loans,
+        loanSummary,
+      }),
+    [accounts, netTotal, accountTransactions, expenses, budgetSummary, loans, loanSummary]
+  );
+
+  const restoreSnapshot = useCallback(
+    (snapshot, errorMessage) => {
+      if (!snapshot) return;
+      setAccounts(snapshot.accounts || []);
+      setNetTotal(Number(snapshot.netTotal || 0));
+      setAccountTransactions(snapshot.accountTransactions || []);
+      setExpenses(snapshot.expenses || []);
+      setBudgetSummary(snapshot.budgetSummary || DEFAULT_BUDGET_SUMMARY);
+      setLoans(snapshot.loans || []);
+      setLoanSummary(snapshot.loanSummary || { totalToReceive: 0, totalToPay: 0 });
+      showSyncError(errorMessage);
+    },
+    [showSyncError]
+  );
 
   const clearSession = useCallback(() => {
     localStorage.removeItem(TOKEN_KEY);
@@ -167,15 +311,8 @@ export function ExpenseProvider({ children }) {
     setExpenses([]);
     setLoans([]);
     setLoanSummary({ totalToReceive: 0, totalToPay: 0 });
-    setBudgetSummary({
-      monthlyAllowance: 4000,
-      monthlyTotal: 0,
-      monthlySpent: 0,
-      monthlyLeft: 0,
-      realSavings: 0,
-      previousSavings: 0,
-      currentMonthOpeningAllowance: 0,
-    });
+    setBudgetSummary(DEFAULT_BUDGET_SUMMARY);
+    setPendingSyncCount(0);
   }, []);
 
   const refreshAccounts = useCallback(async () => {
@@ -302,20 +439,72 @@ export function ExpenseProvider({ children }) {
     }
   };
 
+  const loginWithGoogle = async (idToken) => {
+    try {
+      const data = await apiRequest('/auth/google', {
+        method: 'POST',
+        body: { idToken },
+      });
+      localStorage.setItem(TOKEN_KEY, data.token);
+      setUser(data.user);
+      await loadAllData();
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+  };
+
   const logout = () => {
     clearSession();
   };
 
   const createAccount = async ({ name, type, balance, color }) => {
+    const snapshot = captureSnapshot();
+    const tempId = `temp_${Date.now()}`;
+    const numBalance = roundCurrency(Number(balance || 0));
+    const optimisticAccount = {
+      _id: tempId,
+      name: String(name || '').trim(),
+      type,
+      balance: numBalance,
+      color: color || '#4f46e5',
+      isPendingSync: true,
+    };
+    const nextAccounts = [...accounts, optimisticAccount];
+    const nextNet = roundCurrency(
+      nextAccounts.reduce((s, a) => s + Number(a.balance || 0), 0)
+    );
+    setAccounts(nextAccounts);
+    setNetTotal(nextNet);
+    setBudgetSummary((prev) =>
+      recomputeOptimisticBudget({
+        nextAccounts,
+        nextExpenses: expenses,
+        nextAccountTransactions: accountTransactions,
+        prevBudget: prev,
+      })
+    );
+
+    setPendingSyncCount((c) => c + 1);
     try {
-      await apiRequest('/accounts', {
+      const data = await apiRequest('/accounts', {
         method: 'POST',
-        body: { name, type, balance: Number(balance || 0), color },
+        body: { name, type, balance: numBalance, color },
       });
+      if (data?.account) {
+        setAccounts((prev) =>
+          prev.map((a) =>
+            a._id === tempId ? { ...data.account, isPendingSync: false } : a
+          )
+        );
+      }
       await Promise.all([refreshAccounts(), refreshBudgetSummary()]);
       return { ok: true };
     } catch (error) {
+      restoreSnapshot(snapshot, error.message);
       return { ok: false, error: error.message };
+    } finally {
+      setPendingSyncCount((c) => Math.max(0, c - 1));
     }
   };
 
@@ -323,11 +512,54 @@ export function ExpenseProvider({ children }) {
     accountId,
     { amount, description, category, date, fundSource = 'allowance', time }
   ) => {
+    const snapshot = captureSnapshot();
+    const numericAmount = roundCurrency(Number(amount));
+    const txTime = time || formatLocalTime12h();
+    const tempId = `temp_${Date.now()}`;
+    const clientWalletSnapshots = buildClientWalletSnapshots(accounts, {
+      [String(accountId)]: numericAmount,
+    });
+    const targetAcc = accounts.find((a) => String(a._id) === String(accountId));
+    const nextAccounts = accounts.map((a) =>
+      String(a._id) === String(accountId)
+        ? { ...a, balance: roundCurrency(Number(a.balance || 0) + numericAmount) }
+        : a
+    );
+    const nextNet = roundCurrency(
+      nextAccounts.reduce((s, a) => s + Number(a.balance || 0), 0)
+    );
+    const optimisticTx = {
+      _id: tempId,
+      accountId: targetAcc
+        ? { _id: targetAcc._id, name: targetAcc.name, type: targetAcc.type }
+        : accountId,
+      type: 'DEPOSIT',
+      amount: numericAmount,
+      fundSource,
+      category: category || 'Deposit',
+      description: description?.trim() || `Deposit to ${targetAcc?.name || 'Account'}`,
+      date: date || new Date().toISOString(),
+      time: txTime,
+      createdAt: new Date().toISOString(),
+      walletSnapshots: clientWalletSnapshots,
+      isPendingSync: true,
+    };
+    const nextTxs = [optimisticTx, ...accountTransactions];
+
+    setAccounts(nextAccounts);
+    setNetTotal(nextNet);
+    setAccountTransactions(nextTxs);
+    setBudgetSummary((prev) =>
+      recomputeOptimisticBudget({
+        nextAccounts,
+        nextExpenses: expenses,
+        nextAccountTransactions: nextTxs,
+        prevBudget: prev,
+      })
+    );
+
+    setPendingSyncCount((c) => c + 1);
     try {
-      const numericAmount = Number(amount);
-      const clientWalletSnapshots = buildClientWalletSnapshots(accounts, {
-        [String(accountId)]: numericAmount,
-      });
       const data = await apiRequest(`/accounts/${accountId}/deposit`, {
         method: 'POST',
         body: {
@@ -336,7 +568,7 @@ export function ExpenseProvider({ children }) {
           category,
           date,
           fundSource,
-          time: time || formatLocalTime12h(),
+          time: txTime,
           walletSnapshots: clientWalletSnapshots,
         },
       });
@@ -346,6 +578,13 @@ export function ExpenseProvider({ children }) {
           ? data.transaction.walletSnapshots
           : clientWalletSnapshots
       );
+      if (data?.transaction) {
+        setAccountTransactions((prev) =>
+          prev.map((t) =>
+            t._id === tempId ? { ...data.transaction, isPendingSync: false } : t
+          )
+        );
+      }
       await Promise.all([
         refreshAccounts(),
         refreshAccountTransactions(),
@@ -353,7 +592,10 @@ export function ExpenseProvider({ children }) {
       ]);
       return { ok: true };
     } catch (error) {
+      restoreSnapshot(snapshot, error.message);
       return { ok: false, error: error.message };
+    } finally {
+      setPendingSyncCount((c) => Math.max(0, c - 1));
     }
   };
 
@@ -361,11 +603,55 @@ export function ExpenseProvider({ children }) {
     accountId,
     { amount, description, category, date, fundSource = 'allowance', time }
   ) => {
+    const snapshot = captureSnapshot();
+    const numericAmount = roundCurrency(Number(amount));
+    const txTime = time || formatLocalTime12h();
+    const tempId = `temp_${Date.now()}`;
+    const clientWalletSnapshots = buildClientWalletSnapshots(accounts, {
+      [String(accountId)]: -numericAmount,
+    });
+    const targetAcc = accounts.find((a) => String(a._id) === String(accountId));
+    const nextAccounts = accounts.map((a) =>
+      String(a._id) === String(accountId)
+        ? { ...a, balance: roundCurrency(Number(a.balance || 0) - numericAmount) }
+        : a
+    );
+    const nextNet = roundCurrency(
+      nextAccounts.reduce((s, a) => s + Number(a.balance || 0), 0)
+    );
+    const optimisticTx = {
+      _id: tempId,
+      accountId: targetAcc
+        ? { _id: targetAcc._id, name: targetAcc.name, type: targetAcc.type }
+        : accountId,
+      type: 'WITHDRAWAL',
+      amount: numericAmount,
+      fundSource: 'allowance',
+      category: category || 'Withdrawal',
+      description:
+        description?.trim() || `Withdrawal from ${targetAcc?.name || 'Account'}`,
+      date: date || new Date().toISOString(),
+      time: txTime,
+      createdAt: new Date().toISOString(),
+      walletSnapshots: clientWalletSnapshots,
+      isPendingSync: true,
+    };
+    const nextTxs = [optimisticTx, ...accountTransactions];
+
+    setAccounts(nextAccounts);
+    setNetTotal(nextNet);
+    setAccountTransactions(nextTxs);
+    setBudgetSummary((prev) =>
+      recomputeOptimisticBudget({
+        nextAccounts,
+        nextExpenses: expenses,
+        nextAccountTransactions: nextTxs,
+        prevBudget: prev,
+      })
+    );
+
+    setPendingSyncCount((c) => c + 1);
     try {
-      const numericAmount = Number(amount);
-      const clientWalletSnapshots = buildClientWalletSnapshots(accounts, {
-        [String(accountId)]: -numericAmount,
-      });
       const data = await apiRequest(`/accounts/${accountId}/withdraw`, {
         method: 'POST',
         body: {
@@ -374,7 +660,7 @@ export function ExpenseProvider({ children }) {
           category,
           date,
           fundSource,
-          time: time || formatLocalTime12h(),
+          time: txTime,
           walletSnapshots: clientWalletSnapshots,
         },
       });
@@ -384,6 +670,13 @@ export function ExpenseProvider({ children }) {
           ? data.transaction.walletSnapshots
           : clientWalletSnapshots
       );
+      if (data?.transaction) {
+        setAccountTransactions((prev) =>
+          prev.map((t) =>
+            t._id === tempId ? { ...data.transaction, isPendingSync: false } : t
+          )
+        );
+      }
       await Promise.all([
         refreshAccounts(),
         refreshAccountTransactions(),
@@ -391,7 +684,10 @@ export function ExpenseProvider({ children }) {
       ]);
       return { ok: true };
     } catch (error) {
+      restoreSnapshot(snapshot, error.message);
       return { ok: false, error: error.message };
+    } finally {
+      setPendingSyncCount((c) => Math.max(0, c - 1));
     }
   };
 
@@ -403,12 +699,51 @@ export function ExpenseProvider({ children }) {
     date,
     time,
   }) => {
+    const snapshot = captureSnapshot();
+    const numericAmount = roundCurrency(Number(amount));
+    const txTime = time || formatLocalTime12h();
+    const tempId = `temp_${Date.now()}`;
+    const clientWalletSnapshots = buildClientWalletSnapshots(accounts, {
+      [String(fromAccountId)]: -numericAmount,
+      [String(toAccountId)]: numericAmount,
+    });
+    const fromAcc = accounts.find((a) => String(a._id) === String(fromAccountId));
+    const toAcc = accounts.find((a) => String(a._id) === String(toAccountId));
+    const nextAccounts = accounts.map((a) => {
+      if (String(a._id) === String(fromAccountId)) {
+        return { ...a, balance: roundCurrency(Number(a.balance || 0) - numericAmount) };
+      }
+      if (String(a._id) === String(toAccountId)) {
+        return { ...a, balance: roundCurrency(Number(a.balance || 0) + numericAmount) };
+      }
+      return a;
+    });
+    const optimisticTx = {
+      _id: tempId,
+      accountId: fromAcc
+        ? { _id: fromAcc._id, name: fromAcc.name, type: fromAcc.type }
+        : fromAccountId,
+      toAccountId: toAcc
+        ? { _id: toAcc._id, name: toAcc.name, type: toAcc.type }
+        : toAccountId,
+      type: 'TRANSFER',
+      amount: numericAmount,
+      category: 'Transfer',
+      description:
+        description?.trim() ||
+        `Transfer from ${fromAcc?.name || 'Source'} to ${toAcc?.name || 'Destination'}`,
+      date: date || new Date().toISOString(),
+      time: txTime,
+      createdAt: new Date().toISOString(),
+      walletSnapshots: clientWalletSnapshots,
+      isPendingSync: true,
+    };
+
+    setAccounts(nextAccounts);
+    setAccountTransactions((prev) => [optimisticTx, ...prev]);
+
+    setPendingSyncCount((c) => c + 1);
     try {
-      const numericAmount = Number(amount);
-      const clientWalletSnapshots = buildClientWalletSnapshots(accounts, {
-        [String(fromAccountId)]: -numericAmount,
-        [String(toAccountId)]: numericAmount,
-      });
       const data = await apiRequest('/accounts/transfer', {
         method: 'POST',
         body: {
@@ -417,7 +752,7 @@ export function ExpenseProvider({ children }) {
           amount: numericAmount,
           description,
           date,
-          time: time || formatLocalTime12h(),
+          time: txTime,
           walletSnapshots: clientWalletSnapshots,
         },
       });
@@ -427,20 +762,50 @@ export function ExpenseProvider({ children }) {
           ? data.transaction.walletSnapshots
           : clientWalletSnapshots
       );
+      if (data?.transaction) {
+        setAccountTransactions((prev) =>
+          prev.map((t) =>
+            t._id === tempId ? { ...data.transaction, isPendingSync: false } : t
+          )
+        );
+      }
       await Promise.all([refreshAccounts(), refreshAccountTransactions()]);
       return { ok: true };
     } catch (error) {
+      restoreSnapshot(snapshot, error.message);
       return { ok: false, error: error.message };
+    } finally {
+      setPendingSyncCount((c) => Math.max(0, c - 1));
     }
   };
 
   const deleteAccount = async (accountId) => {
+    const snapshot = captureSnapshot();
+    const nextAccounts = accounts.filter((a) => String(a._id) !== String(accountId));
+    const nextNet = roundCurrency(
+      nextAccounts.reduce((s, a) => s + Number(a.balance || 0), 0)
+    );
+    setAccounts(nextAccounts);
+    setNetTotal(nextNet);
+    setBudgetSummary((prev) =>
+      recomputeOptimisticBudget({
+        nextAccounts,
+        nextExpenses: expenses,
+        nextAccountTransactions: accountTransactions,
+        prevBudget: prev,
+      })
+    );
+
+    setPendingSyncCount((c) => c + 1);
     try {
       await apiRequest(`/accounts/${accountId}`, { method: 'DELETE' });
       await Promise.all([refreshAccounts(), refreshBudgetSummary()]);
       return { ok: true };
     } catch (error) {
+      restoreSnapshot(snapshot, error.message);
       return { ok: false, error: error.message };
+    } finally {
+      setPendingSyncCount((c) => Math.max(0, c - 1));
     }
   };
 
@@ -453,12 +818,54 @@ export function ExpenseProvider({ children }) {
     fundSource = 'allowance',
     time,
   }) => {
+    const snapshot = captureSnapshot();
+    const numericAmount = roundCurrency(Number(amount));
+    const expenseTime = time || formatLocalTime12h();
+    const tempId = `temp_${Date.now()}`;
+    const clientWalletSnapshots = buildClientWalletSnapshots(accounts, {
+      [String(accountId)]: -numericAmount,
+    });
+    const targetAcc = accounts.find((a) => String(a._id) === String(accountId));
+    const nextAccounts = accounts.map((a) =>
+      String(a._id) === String(accountId)
+        ? { ...a, balance: roundCurrency(Number(a.balance || 0) - numericAmount) }
+        : a
+    );
+    const nextNet = roundCurrency(
+      nextAccounts.reduce((s, a) => s + Number(a.balance || 0), 0)
+    );
+    const optimisticExpense = {
+      _id: tempId,
+      accountId: targetAcc
+        ? { _id: targetAcc._id, name: targetAcc.name, type: targetAcc.type }
+        : accountId,
+      type: 'EXPENSE',
+      amount: numericAmount,
+      category: category || 'General',
+      description: description?.trim() || '',
+      date: date || new Date().toISOString(),
+      fundSource,
+      time: expenseTime,
+      createdAt: new Date().toISOString(),
+      walletSnapshots: clientWalletSnapshots,
+      isPendingSync: true,
+    };
+    const nextExpenses = [optimisticExpense, ...expenses];
+
+    setAccounts(nextAccounts);
+    setNetTotal(nextNet);
+    setExpenses(nextExpenses);
+    setBudgetSummary((prev) =>
+      recomputeOptimisticBudget({
+        nextAccounts,
+        nextExpenses,
+        nextAccountTransactions: accountTransactions,
+        prevBudget: prev,
+      })
+    );
+
+    setPendingSyncCount((c) => c + 1);
     try {
-      const numericAmount = Number(amount);
-      const expenseTime = time || formatLocalTime12h();
-      const clientWalletSnapshots = buildClientWalletSnapshots(accounts, {
-        [String(accountId)]: -numericAmount,
-      });
       const data = await apiRequest('/expenses', {
         method: 'POST',
         body: {
@@ -478,6 +885,13 @@ export function ExpenseProvider({ children }) {
           ? data.expense.walletSnapshots
           : clientWalletSnapshots
       );
+      if (data?.expense) {
+        setExpenses((prev) =>
+          prev.map((e) =>
+            e._id === tempId ? { ...data.expense, isPendingSync: false } : e
+          )
+        );
+      }
       await Promise.all([
         refreshAccounts(),
         refreshExpenses(),
@@ -485,7 +899,10 @@ export function ExpenseProvider({ children }) {
       ]);
       return { ok: true, expense: data.expense };
     } catch (error) {
+      restoreSnapshot(snapshot, error.message);
       return { ok: false, error: error.message };
+    } finally {
+      setPendingSyncCount((c) => Math.max(0, c - 1));
     }
   };
 
@@ -493,8 +910,77 @@ export function ExpenseProvider({ children }) {
     id,
     { accountId, amount, category, description, date, fundSource = 'allowance', time }
   ) => {
+    const snapshot = captureSnapshot();
+    const numericAmount = roundCurrency(Number(amount));
+    const existingExp = expenses.find((e) => String(e._id) === String(id));
+    const oldAccountId = existingExp?.accountId?._id || existingExp?.accountId;
+    const oldAmount = Number(existingExp?.amount || 0);
+    const sameAccount = String(oldAccountId) === String(accountId);
+
+    const nextAccounts = accounts.map((a) => {
+      if (sameAccount && String(a._id) === String(accountId)) {
+        const delta = roundCurrency(numericAmount - oldAmount);
+        return { ...a, balance: roundCurrency(Number(a.balance || 0) - delta) };
+      }
+      if (!sameAccount && String(a._id) === String(oldAccountId)) {
+        return { ...a, balance: roundCurrency(Number(a.balance || 0) + oldAmount) };
+      }
+      if (!sameAccount && String(a._id) === String(accountId)) {
+        return { ...a, balance: roundCurrency(Number(a.balance || 0) - numericAmount) };
+      }
+      return a;
+    });
+    const nextNet = roundCurrency(
+      nextAccounts.reduce((s, a) => s + Number(a.balance || 0), 0)
+    );
+    const targetAcc = nextAccounts.find((a) => String(a._id) === String(accountId));
+
+    let updatedSnapshots = existingExp?.walletSnapshots || null;
+    if (existingExp?.walletSnapshots?.before?.length) {
+      updatedSnapshots = {
+        before: existingExp.walletSnapshots.before,
+        after: existingExp.walletSnapshots.before.map((w) => ({
+          ...w,
+          balance:
+            String(w.accountId) === String(accountId)
+              ? roundCurrency(w.balance - numericAmount)
+              : roundCurrency(w.balance),
+        })),
+      };
+    }
+
+    const nextExpenses = expenses.map((e) =>
+      String(e._id) === String(id)
+        ? {
+            ...e,
+            accountId: targetAcc
+              ? { _id: targetAcc._id, name: targetAcc.name, type: targetAcc.type }
+              : accountId,
+            amount: numericAmount,
+            category: category || e.category,
+            description: description !== undefined ? description : e.description,
+            date: date || e.date,
+            fundSource,
+            time: time !== undefined ? time : e.time,
+            walletSnapshots: updatedSnapshots,
+          }
+        : e
+    );
+
+    setAccounts(nextAccounts);
+    setNetTotal(nextNet);
+    setExpenses(nextExpenses);
+    setBudgetSummary((prev) =>
+      recomputeOptimisticBudget({
+        nextAccounts,
+        nextExpenses,
+        nextAccountTransactions: accountTransactions,
+        prevBudget: prev,
+      })
+    );
+
+    setPendingSyncCount((c) => c + 1);
     try {
-      const numericAmount = Number(amount);
       const body = {
         accountId,
         amount: numericAmount,
@@ -510,21 +996,10 @@ export function ExpenseProvider({ children }) {
         method: 'PUT',
         body,
       });
-      const existingExp = expenses.find((e) => String(e._id) === String(id));
       if (data?.expense?.walletSnapshots?.before?.length) {
         cacheWalletSnapshot(id, data.expense.walletSnapshots);
-      } else if (existingExp?.walletSnapshots?.before?.length) {
-        const updatedAfter = existingExp.walletSnapshots.before.map((w) => ({
-          ...w,
-          balance:
-            String(w.accountId) === String(accountId)
-              ? roundCurrency(w.balance - numericAmount)
-              : roundCurrency(w.balance),
-        }));
-        cacheWalletSnapshot(id, {
-          before: existingExp.walletSnapshots.before,
-          after: updatedAfter,
-        });
+      } else if (updatedSnapshots?.before?.length) {
+        cacheWalletSnapshot(id, updatedSnapshots);
       }
       await Promise.all([
         refreshAccounts(),
@@ -533,11 +1008,42 @@ export function ExpenseProvider({ children }) {
       ]);
       return { ok: true, expense: data.expense };
     } catch (error) {
+      restoreSnapshot(snapshot, error.message);
       return { ok: false, error: error.message };
+    } finally {
+      setPendingSyncCount((c) => Math.max(0, c - 1));
     }
   };
 
   const deleteExpense = async (id) => {
+    const snapshot = captureSnapshot();
+    const targetExp = expenses.find((e) => String(e._id) === String(id));
+    const linkedAccId = targetExp?.accountId?._id || targetExp?.accountId;
+    const refundAmt = Number(targetExp?.amount || 0);
+
+    const nextAccounts = accounts.map((a) =>
+      String(a._id) === String(linkedAccId)
+        ? { ...a, balance: roundCurrency(Number(a.balance || 0) + refundAmt) }
+        : a
+    );
+    const nextNet = roundCurrency(
+      nextAccounts.reduce((s, a) => s + Number(a.balance || 0), 0)
+    );
+    const nextExpenses = expenses.filter((e) => String(e._id) !== String(id));
+
+    setAccounts(nextAccounts);
+    setNetTotal(nextNet);
+    setExpenses(nextExpenses);
+    setBudgetSummary((prev) =>
+      recomputeOptimisticBudget({
+        nextAccounts,
+        nextExpenses,
+        nextAccountTransactions: accountTransactions,
+        prevBudget: prev,
+      })
+    );
+
+    setPendingSyncCount((c) => c + 1);
     try {
       await apiRequest(`/expenses/${id}`, { method: 'DELETE' });
       await Promise.all([
@@ -547,7 +1053,10 @@ export function ExpenseProvider({ children }) {
       ]);
       return { ok: true };
     } catch (error) {
+      restoreSnapshot(snapshot, error.message);
       return { ok: false, error: error.message };
+    } finally {
+      setPendingSyncCount((c) => Math.max(0, c - 1));
     }
   };
 
@@ -556,6 +1065,20 @@ export function ExpenseProvider({ children }) {
     previousSavings,
     currentMonthOpeningAllowance,
   }) => {
+    const snapshot = captureSnapshot();
+    if (previousSavings !== undefined) {
+      setBudgetSummary((prev) =>
+        recomputeOptimisticBudget({
+          nextAccounts: accounts,
+          nextExpenses: expenses,
+          nextAccountTransactions: accountTransactions,
+          prevBudget: prev,
+          overridePreviousSavings: Number(previousSavings),
+        })
+      );
+    }
+
+    setPendingSyncCount((c) => c + 1);
     try {
       const body = {};
       if (monthlyAllowance !== undefined) {
@@ -576,7 +1099,10 @@ export function ExpenseProvider({ children }) {
       await refreshBudgetSummary();
       return { ok: true };
     } catch (error) {
+      restoreSnapshot(snapshot, error.message);
       return { ok: false, error: error.message };
+    } finally {
+      setPendingSyncCount((c) => Math.max(0, c - 1));
     }
   };
 
@@ -598,16 +1124,62 @@ export function ExpenseProvider({ children }) {
     date,
     note,
   }) => {
+    const snapshot = captureSnapshot();
+    const numericAmount = roundCurrency(Number(amount));
+    const tempId = `temp_${Date.now()}`;
+    const targetAcc =
+      accounts.find((a) => String(a._id) === String(walletId)) ||
+      accounts.find((a) => a.type === 'CASH');
+    const targetAccountId = targetAcc?._id || '';
+    const delta = type === 'given' ? -numericAmount : numericAmount;
+    const clientWalletSnapshots = buildClientWalletSnapshots(
+      accounts,
+      targetAccountId ? { [String(targetAccountId)]: delta } : {}
+    );
+    const nextAccounts = targetAccountId
+      ? accounts.map((a) =>
+          String(a._id) === String(targetAccountId)
+            ? { ...a, balance: roundCurrency(Number(a.balance || 0) + delta) }
+            : a
+        )
+      : accounts;
+    const nextNet = roundCurrency(
+      nextAccounts.reduce((s, a) => s + Number(a.balance || 0), 0)
+    );
+    const optimisticLoan = {
+      _id: tempId,
+      type,
+      personName: String(personName || '').trim(),
+      amount: numericAmount,
+      paidAmount: 0,
+      status: 'pending',
+      walletId: targetAcc
+        ? { _id: targetAcc._id, name: targetAcc.name, type: targetAcc.type }
+        : null,
+      fundSource,
+      date: date || new Date().toISOString(),
+      note: note?.trim() || '',
+      repayments: [],
+      createdAt: new Date().toISOString(),
+      isPendingSync: true,
+    };
+    const nextLoans = [optimisticLoan, ...loans];
+
+    setAccounts(nextAccounts);
+    setNetTotal(nextNet);
+    setLoans(nextLoans);
+    setLoanSummary(recomputeLoanSummary(nextLoans));
+    setBudgetSummary((prev) =>
+      recomputeOptimisticBudget({
+        nextAccounts,
+        nextExpenses: expenses,
+        nextAccountTransactions: accountTransactions,
+        prevBudget: prev,
+      })
+    );
+
+    setPendingSyncCount((c) => c + 1);
     try {
-      const numericAmount = Number(amount);
-      const targetAccountId =
-        walletId || accounts.find((acc) => acc.type === 'CASH')?._id || '';
-      const clientWalletSnapshots = buildClientWalletSnapshots(
-        accounts,
-        targetAccountId
-          ? { [String(targetAccountId)]: type === 'given' ? -numericAmount : numericAmount }
-          : {}
-      );
       const data = await apiRequest('/loans', {
         method: 'POST',
         body: {
@@ -627,6 +1199,13 @@ export function ExpenseProvider({ children }) {
           ? data.transaction.walletSnapshots
           : clientWalletSnapshots
       );
+      if (data?.loan) {
+        setLoans((prev) =>
+          prev.map((l) =>
+            l._id === tempId ? { ...data.loan, isPendingSync: false } : l
+          )
+        );
+      }
       await Promise.all([
         refreshAccounts(),
         refreshAccountTransactions(),
@@ -635,23 +1214,73 @@ export function ExpenseProvider({ children }) {
       ]);
       return { ok: true, loan: data.loan };
     } catch (error) {
+      restoreSnapshot(snapshot, error.message);
       return { ok: false, error: error.message };
+    } finally {
+      setPendingSyncCount((c) => Math.max(0, c - 1));
     }
   };
 
   const repayLoan = async (loanId, { amount, walletId, date, note }) => {
+    const snapshot = captureSnapshot();
+    const numericAmount = roundCurrency(Number(amount));
+    const loanObj = loans.find((l) => String(l._id) === String(loanId));
+    const resolvedWalletId =
+      walletId !== undefined ? walletId : loanObj?.walletId?._id || loanObj?.walletId;
+    const targetAccountId =
+      resolvedWalletId || accounts.find((acc) => acc.type === 'CASH')?._id || '';
+    const deltaSign = loanObj?.type === 'given' ? 1 : -1;
+    const delta = deltaSign * numericAmount;
+    const clientWalletSnapshots = buildClientWalletSnapshots(
+      accounts,
+      targetAccountId ? { [String(targetAccountId)]: delta } : {}
+    );
+
+    const nextAccounts = targetAccountId
+      ? accounts.map((a) =>
+          String(a._id) === String(targetAccountId)
+            ? { ...a, balance: roundCurrency(Number(a.balance || 0) + delta) }
+            : a
+        )
+      : accounts;
+    const nextNet = roundCurrency(
+      nextAccounts.reduce((s, a) => s + Number(a.balance || 0), 0)
+    );
+    const nextLoans = loans.map((l) => {
+      if (String(l._id) !== String(loanId)) return l;
+      const nextPaid = roundCurrency(Number(l.paidAmount || 0) + numericAmount);
+      const nextStatus = nextPaid >= Number(l.amount || 0) ? 'settled' : 'partial';
+      return {
+        ...l,
+        paidAmount: nextPaid,
+        status: nextStatus,
+        repayments: [
+          ...(l.repayments || []),
+          {
+            amount: numericAmount,
+            walletId: targetAccountId || null,
+            date: date || new Date().toISOString(),
+            note: note?.trim() || '',
+          },
+        ],
+      };
+    });
+
+    setAccounts(nextAccounts);
+    setNetTotal(nextNet);
+    setLoans(nextLoans);
+    setLoanSummary(recomputeLoanSummary(nextLoans));
+    setBudgetSummary((prev) =>
+      recomputeOptimisticBudget({
+        nextAccounts,
+        nextExpenses: expenses,
+        nextAccountTransactions: accountTransactions,
+        prevBudget: prev,
+      })
+    );
+
+    setPendingSyncCount((c) => c + 1);
     try {
-      const numericAmount = Number(amount);
-      const loanObj = loans.find((l) => String(l._id) === String(loanId));
-      const resolvedWalletId =
-        walletId !== undefined ? walletId : loanObj?.walletId?._id || loanObj?.walletId;
-      const targetAccountId =
-        resolvedWalletId || accounts.find((acc) => acc.type === 'CASH')?._id || '';
-      const deltaSign = loanObj?.type === 'given' ? 1 : -1;
-      const clientWalletSnapshots = buildClientWalletSnapshots(
-        accounts,
-        targetAccountId ? { [String(targetAccountId)]: deltaSign * numericAmount } : {}
-      );
       const data = await apiRequest(`/loans/${loanId}/repay`, {
         method: 'POST',
         body: {
@@ -676,17 +1305,29 @@ export function ExpenseProvider({ children }) {
       ]);
       return { ok: true, loan: data.loan };
     } catch (error) {
+      restoreSnapshot(snapshot, error.message);
       return { ok: false, error: error.message };
+    } finally {
+      setPendingSyncCount((c) => Math.max(0, c - 1));
     }
   };
 
   const deleteLoan = async (loanId) => {
+    const snapshot = captureSnapshot();
+    const nextLoans = loans.filter((l) => String(l._id) !== String(loanId));
+    setLoans(nextLoans);
+    setLoanSummary(recomputeLoanSummary(nextLoans));
+
+    setPendingSyncCount((c) => c + 1);
     try {
       await apiRequest(`/loans/${loanId}`, { method: 'DELETE' });
       await refreshLoans();
       return { ok: true };
     } catch (error) {
+      restoreSnapshot(snapshot, error.message);
       return { ok: false, error: error.message };
+    } finally {
+      setPendingSyncCount((c) => Math.max(0, c - 1));
     }
   };
 
@@ -748,6 +1389,10 @@ export function ExpenseProvider({ children }) {
     user,
     authLoading,
     dataLoading,
+    pendingSyncCount,
+    isSyncing: pendingSyncCount > 0,
+    syncError,
+    clearSyncError,
     accounts,
     accountTransactions,
     expenses,
@@ -761,6 +1406,7 @@ export function ExpenseProvider({ children }) {
     ...derived,
     register,
     login,
+    loginWithGoogle,
     logout,
     refreshAccounts,
     refreshAccountTransactions,

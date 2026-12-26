@@ -9,7 +9,6 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import FundSourceBadge from '../components/FundSourceBadge';
-import FundSourceSelector from '../components/FundSourceSelector';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { useExpense } from '../context/ExpenseContext';
 
@@ -36,7 +35,6 @@ export default function Loans() {
     accounts,
     loans,
     loanSummary,
-    budgetSummary,
     createLoan,
     repayLoan,
     deleteLoan,
@@ -61,8 +59,8 @@ export default function Loans() {
   const [repayNote, setRepayNote] = useState('');
   const [repayError, setRepayError] = useState('');
 
-  const [submitting, setSubmitting] = useState(false);
-  const [deletingId, setDeletingId] = useState(null);
+  const submitting = false;
+  const deletingId = null;
 
   const filteredLoans = useMemo(() => {
     if (tab === 'given') return loans.filter((l) => l.type === 'given' && l.status !== 'settled');
@@ -83,31 +81,38 @@ export default function Loans() {
     setShowAdd(true);
   };
 
-  const handleCreateLoan = async (e) => {
+  const handleCreateLoan = (e) => {
     e.preventDefault();
     setAddError('');
     if (!personName.trim()) {
       setAddError('Please enter a person name.');
       return;
     }
+    const numAmount = Number(amount);
+    if (!numAmount || numAmount <= 0) {
+      setAddError('Please enter a valid amount.');
+      return;
+    }
+    if (loanType === 'given') {
+      const targetAcc =
+        accounts.find((a) => String(a._id) === String(walletId)) ||
+        accounts.find((a) => a.type === 'CASH');
+      if (targetAcc && Number(targetAcc.balance || 0) < numAmount) {
+        setAddError('Insufficient balance in selected account.');
+        return;
+      }
+    }
 
-    setSubmitting(true);
-    const res = await createLoan({
+    setShowAdd(false);
+    void createLoan({
       type: loanType,
-      personName,
-      amount,
+      personName: personName.trim(),
+      amount: numAmount,
       walletId: walletId || null,
       fundSource,
       date,
       note,
     });
-    setSubmitting(false);
-
-    if (!res.ok) {
-      setAddError(res.error);
-      return;
-    }
-    setShowAdd(false);
   };
 
   const openRepayModal = (loan) => {
@@ -121,30 +126,47 @@ export default function Loans() {
     setRepayError('');
   };
 
-  const handleRepay = async (e) => {
+  const handleRepay = (e) => {
     e.preventDefault();
     if (!repayTarget) return;
     setRepayError('');
-    setSubmitting(true);
-
-    const res = await repayLoan(repayTarget._id, {
-      amount: repayAmount,
-      walletId: repayWalletId || null,
-      note: repayNote,
-    });
-    setSubmitting(false);
-
-    if (!res.ok) {
-      setRepayError(res.error);
+    const numAmount = Number(repayAmount);
+    if (!numAmount || numAmount <= 0) {
+      setRepayError('Please enter a valid payment amount.');
       return;
     }
+    const remaining = Math.max(
+      0,
+      Number(repayTarget.amount || 0) - Number(repayTarget.paidAmount || 0)
+    );
+    if (numAmount > remaining) {
+      setRepayError(`Payment cannot exceed remaining balance (${formatCurrency(remaining)}).`);
+      return;
+    }
+    if (repayTarget.type === 'taken') {
+      const resolvedWalletId =
+        repayWalletId || repayTarget.walletId?._id || repayTarget.walletId;
+      const targetAcc =
+        accounts.find((a) => String(a._id) === String(resolvedWalletId)) ||
+        accounts.find((a) => a.type === 'CASH');
+      if (targetAcc && Number(targetAcc.balance || 0) < numAmount) {
+        setRepayError('Insufficient balance in selected account.');
+        return;
+      }
+    }
+
+    const loanId = repayTarget._id;
+    const payload = {
+      amount: numAmount,
+      walletId: repayWalletId || null,
+      note: repayNote,
+    };
     setRepayTarget(null);
+    void repayLoan(loanId, payload);
   };
 
-  const handleDelete = async (id) => {
-    setDeletingId(id);
-    await deleteLoan(id);
-    setDeletingId(null);
+  const handleDelete = (id) => {
+    void deleteLoan(id);
   };
 
   if (dataLoading && loans.length === 0) {
@@ -288,15 +310,20 @@ export default function Loans() {
                           {statusMeta.label}
                         </span>
                         <FundSourceBadge fundSource={loan.fundSource} />
+                        {loan.isPendingSync && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60">
+                            Syncing...
+                          </span>
+                        )}
                       </div>
                     </div>
 
                     <button
                       type="button"
                       onClick={() => handleDelete(loan._id)}
-                      disabled={deletingId === loan._id}
+                      disabled={deletingId === loan._id || Boolean(loan.isPendingSync)}
                       title="Delete loan"
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-60 cursor-pointer shrink-0"
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-40 cursor-pointer shrink-0"
                     >
                       {deletingId === loan._id ? (
                         <LoadingSpinner variant="inline" />
@@ -357,7 +384,8 @@ export default function Loans() {
                   <button
                     type="button"
                     onClick={() => openRepayModal(loan)}
-                    className="w-full py-2 px-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-950 text-indigo-700 dark:text-indigo-400 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    disabled={deletingId === loan._id || Boolean(loan.isPendingSync)}
+                    className="w-full py-2 px-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-950 text-indigo-700 dark:text-indigo-400 disabled:opacity-40 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <CheckCircle2 className="w-4 h-4" />
                     <span>Record Payment</span>
@@ -481,17 +509,6 @@ export default function Loans() {
                     </option>
                   ))}
                 </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                  Fund Source
-                </label>
-                <FundSourceSelector
-                  value={fundSource}
-                  onChange={setFundSource}
-                  monthlyAllowance={budgetSummary.monthlyAllowance}
-                />
               </div>
 
               <div>

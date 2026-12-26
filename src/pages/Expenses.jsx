@@ -16,7 +16,6 @@ import {
 import BalanceSnapshotCard from '../components/BalanceSnapshotCard';
 import CategoryIcon from '../components/CategoryIcon';
 import FundSourceBadge from '../components/FundSourceBadge';
-import FundSourceSelector from '../components/FundSourceSelector';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { useExpense } from '../context/ExpenseContext';
 
@@ -57,7 +56,6 @@ export default function Expenses() {
     deleteExpense,
     refreshExpenses,
     getSourceName,
-    budgetSummary,
     categories,
     formatCurrency,
   } = useExpense();
@@ -84,8 +82,8 @@ export default function Expenses() {
   const [fundSource, setFundSource] = useState('allowance');
   const [date, setDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [formError, setFormError] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [deletingId, setDeletingId] = useState(null);
+  const submitting = false;
+  const deletingId = null;
 
   const hasCustomDates = Boolean(startDate || endDate);
 
@@ -242,7 +240,7 @@ export default function Expenses() {
     setShowModal(true);
   };
 
-  const handleSaveExpense = async (e) => {
+  const handleSaveExpense = (e) => {
     e.preventDefault();
     setFormError('');
 
@@ -251,11 +249,37 @@ export default function Expenses() {
       setFormError('Please create an account first.');
       return;
     }
+    const numAmount = Number(amount);
+    if (!numAmount || numAmount <= 0) {
+      setFormError('Please enter a valid amount.');
+      return;
+    }
 
-    setSubmitting(true);
+    const selectedAcc = accounts.find(
+      (a) => String(a._id) === String(chosenAccountId)
+    );
+    if (selectedAcc) {
+      const existingExp = editingId
+        ? expenses.find((item) => String(item._id) === String(editingId))
+        : null;
+      const prevAccId =
+        typeof existingExp?.accountId === 'object'
+          ? existingExp.accountId?._id
+          : existingExp?.accountId;
+      const prevAmount = Number(existingExp?.amount || 0);
+      const requiredDelta =
+        existingExp && String(prevAccId) === String(chosenAccountId)
+          ? numAmount - prevAmount
+          : numAmount;
+      if (requiredDelta > 0 && Number(selectedAcc.balance || 0) < requiredDelta) {
+        setFormError('Insufficient balance in selected account.');
+        return;
+      }
+    }
+
     const payload = {
       accountId: chosenAccountId,
-      amount,
+      amount: numAmount,
       category,
       description,
       date,
@@ -263,23 +287,16 @@ export default function Expenses() {
       ...(editingId ? {} : { time: formatLocalTime12h() }),
     };
 
-    const res = editingId
-      ? await updateExpense(editingId, payload)
-      : await addExpense(payload);
-    setSubmitting(false);
-
-    if (!res.ok) {
-      setFormError(res.error);
-      return;
-    }
-
     setShowModal(false);
+    if (editingId) {
+      void updateExpense(editingId, payload);
+    } else {
+      void addExpense(payload);
+    }
   };
 
-  const handleDeleteExpense = async (id) => {
-    setDeletingId(id);
-    await deleteExpense(id);
-    setDeletingId(null);
+  const handleDeleteExpense = (id) => {
+    void deleteExpense(id);
   };
 
   const handleExportCsv = () => {
@@ -550,6 +567,11 @@ export default function Expenses() {
                         <div className="flex items-center gap-2 min-w-0">
                           <span className="truncate">{exp.description || exp.category}</span>
                           <FundSourceBadge fundSource={exp.fundSource} />
+                          {exp.isPendingSync && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60 shrink-0">
+                              Syncing...
+                            </span>
+                          )}
                         </div>
                       </div>
                     </td>
@@ -580,8 +602,9 @@ export default function Expenses() {
                             e.stopPropagation();
                             openEditModal(exp);
                           }}
+                          disabled={deletingId === exp._id || Boolean(exp.isPendingSync)}
                           title="Edit expense"
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition-colors cursor-pointer"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 disabled:opacity-40 transition-colors cursor-pointer"
                         >
                           <SquarePen className="w-4 h-4" />
                         </button>
@@ -591,9 +614,9 @@ export default function Expenses() {
                             e.stopPropagation();
                             handleDeleteExpense(exp._id);
                           }}
-                          disabled={deletingId === exp._id}
+                          disabled={deletingId === exp._id || Boolean(exp.isPendingSync)}
                           title="Delete & refund balance"
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-60 transition-colors cursor-pointer"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-40 transition-colors cursor-pointer"
                         >
                           {deletingId === exp._id ? (
                             <LoadingSpinner variant="inline" />
@@ -628,6 +651,11 @@ export default function Expenses() {
                         {exp.category}
                       </span>
                       <FundSourceBadge fundSource={exp.fundSource} />
+                      {exp.isPendingSync && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60">
+                          Syncing...
+                        </span>
+                      )}
                       <span className="text-xs text-slate-500 dark:text-slate-400">
                         {getSourceName(exp.accountId)} &middot; {formatDateShort(exp.date)}
                         {exp.time ? ` · ${exp.time}` : ''}
@@ -646,8 +674,9 @@ export default function Expenses() {
                       e.stopPropagation();
                       openEditModal(exp);
                     }}
+                    disabled={deletingId === exp._id || Boolean(exp.isPendingSync)}
                     aria-label="Edit expense"
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 cursor-pointer"
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 disabled:opacity-40 cursor-pointer"
                   >
                     <SquarePen className="w-4 h-4" />
                   </button>
@@ -657,9 +686,9 @@ export default function Expenses() {
                       e.stopPropagation();
                       handleDeleteExpense(exp._id);
                     }}
-                    disabled={deletingId === exp._id}
+                    disabled={deletingId === exp._id || Boolean(exp.isPendingSync)}
                     aria-label="Delete expense"
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-60 cursor-pointer"
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-40 cursor-pointer"
                   >
                     {deletingId === exp._id ? (
                       <LoadingSpinner variant="inline" />
@@ -775,17 +804,6 @@ export default function Expenses() {
                     ))}
                   </select>
                 </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                  Fund Source
-                </label>
-                <FundSourceSelector
-                  value={fundSource}
-                  onChange={setFundSource}
-                  monthlyAllowance={budgetSummary.monthlyAllowance}
-                />
               </div>
 
               <div className="pt-2 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">

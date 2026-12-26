@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { GoogleLogin } from '@react-oauth/google';
 import { WalletCards, Mail, Lock, UserRound, ArrowRight, Sun, Moon } from 'lucide-react';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { useExpense } from '../context/ExpenseContext';
 import { useTheme } from '../context/ThemeContext';
 
 export default function Login() {
-  const { login, register } = useExpense();
+  const { login, register, loginWithGoogle } = useExpense();
   const { isDark, toggleTheme } = useTheme();
   const navigate = useNavigate();
 
@@ -16,9 +17,13 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+
+  const isBusy = submitting || googleLoading;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isBusy) return;
     setError('');
 
     if (!email.trim() || !password) {
@@ -43,6 +48,30 @@ export default function Login() {
     }
 
     navigate('/');
+  };
+
+  const handleGoogleSuccess = async (credentialResponse) => {
+    const idToken = credentialResponse?.credential;
+    if (!idToken) {
+      setError('Google did not return a valid credential.');
+      return;
+    }
+    setError('');
+    setGoogleLoading(true);
+    try {
+      const result = await loginWithGoogle(idToken);
+      if (!result.ok) {
+        setError(result.error || 'Google authentication failed.');
+        return;
+      }
+      navigate('/');
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
+
+  const handleGoogleError = () => {
+    setError('Google Sign-In was cancelled or failed. Please try again.');
   };
 
   return (
@@ -133,7 +162,7 @@ export default function Login() {
 
           <button
             type="submit"
-            disabled={submitting}
+            disabled={isBusy}
             className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-medium text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
           >
             {submitting && <LoadingSpinner variant="inline" />}
@@ -149,6 +178,35 @@ export default function Login() {
             {!submitting && <ArrowRight className="w-4 h-4" />}
           </button>
         </form>
+
+        <div className="flex items-center gap-3 my-5">
+          <div className="flex-1 h-px bg-slate-200 dark:bg-slate-800" />
+          <span className="text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+            OR
+          </span>
+          <div className="flex-1 h-px bg-slate-200 dark:bg-slate-800" />
+        </div>
+
+        <div className="flex flex-col items-center justify-center">
+          {googleLoading ? (
+            <div className="w-full py-2.5 px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 flex items-center justify-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-200">
+              <LoadingSpinner variant="inline" />
+              <span>Connecting to Google...</span>
+            </div>
+          ) : (
+            <div className={isBusy ? 'pointer-events-none opacity-60' : ''}>
+              <GoogleLogin
+                onSuccess={handleGoogleSuccess}
+                onError={handleGoogleError}
+                theme={isDark ? 'filled_black' : 'outline'}
+                size="large"
+                text="continue_with"
+                shape="rectangular"
+                width="340"
+              />
+            </div>
+          )}
+        </div>
 
         <p className="text-center text-sm text-slate-500 dark:text-slate-400 mt-6">
           {isSignUp ? 'Already have an account?' : "Don't have an account?"}{' '}
