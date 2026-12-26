@@ -508,10 +508,23 @@ export function ExpenseProvider({ children }) {
     }
   };
 
-  const depositToAccount = async (
-    accountId,
-    { amount, description, category, date, fundSource = 'allowance', time }
-  ) => {
+  const depositToAccount = async (accountId, payload, legacyNote = '') => {
+    const opts =
+      typeof payload === 'object' && payload !== null
+        ? payload
+        : { amount: payload, note: legacyNote };
+    const {
+      amount,
+      kind = '',
+      note = '',
+      description,
+      category,
+      date,
+      fundSource = 'allowance',
+      time,
+    } = opts;
+    const trimmedKind = typeof kind === 'string' ? kind.trim() : '';
+    const trimmedNote = typeof note === 'string' ? note.trim() : '';
     const snapshot = captureSnapshot();
     const numericAmount = roundCurrency(Number(amount));
     const txTime = time || formatLocalTime12h();
@@ -537,7 +550,12 @@ export function ExpenseProvider({ children }) {
       amount: numericAmount,
       fundSource,
       category: category || 'Deposit',
-      description: description?.trim() || `Deposit to ${targetAcc?.name || 'Account'}`,
+      kind: trimmedKind,
+      note: trimmedNote,
+      description:
+        (typeof description === 'string' && description.trim()) ||
+        trimmedNote ||
+        `Deposit to ${targetAcc?.name || 'Account'}`,
       date: date || new Date().toISOString(),
       time: txTime,
       createdAt: new Date().toISOString(),
@@ -564,7 +582,10 @@ export function ExpenseProvider({ children }) {
         method: 'POST',
         body: {
           amount: numericAmount,
-          description,
+          kind: trimmedKind,
+          note: trimmedNote,
+          description:
+            (typeof description === 'string' && description.trim()) || trimmedNote,
           category,
           date,
           fundSource,
@@ -599,10 +620,23 @@ export function ExpenseProvider({ children }) {
     }
   };
 
-  const withdrawFromAccount = async (
-    accountId,
-    { amount, description, category, date, fundSource = 'allowance', time }
-  ) => {
+  const withdrawFromAccount = async (accountId, payload, legacyNote = '') => {
+    const opts =
+      typeof payload === 'object' && payload !== null
+        ? payload
+        : { amount: payload, note: legacyNote };
+    const {
+      amount,
+      kind = '',
+      note = '',
+      description,
+      category,
+      date,
+      fundSource = 'allowance',
+      time,
+    } = opts;
+    const trimmedKind = typeof kind === 'string' ? kind.trim() : '';
+    const trimmedNote = typeof note === 'string' ? note.trim() : '';
     const snapshot = captureSnapshot();
     const numericAmount = roundCurrency(Number(amount));
     const txTime = time || formatLocalTime12h();
@@ -628,8 +662,12 @@ export function ExpenseProvider({ children }) {
       amount: numericAmount,
       fundSource: 'allowance',
       category: category || 'Withdrawal',
+      kind: trimmedKind,
+      note: trimmedNote,
       description:
-        description?.trim() || `Withdrawal from ${targetAcc?.name || 'Account'}`,
+        (typeof description === 'string' && description.trim()) ||
+        trimmedNote ||
+        `Withdrawal from ${targetAcc?.name || 'Account'}`,
       date: date || new Date().toISOString(),
       time: txTime,
       createdAt: new Date().toISOString(),
@@ -656,7 +694,10 @@ export function ExpenseProvider({ children }) {
         method: 'POST',
         body: {
           amount: numericAmount,
-          description,
+          kind: trimmedKind,
+          note: trimmedNote,
+          description:
+            (typeof description === 'string' && description.trim()) || trimmedNote,
           category,
           date,
           fundSource,

@@ -1,6 +1,9 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Banknote,
+  ChevronLeft,
+  ChevronRight,
+  Info,
   Plus,
   ArrowLeftRight,
   Trash2,
@@ -20,6 +23,71 @@ const TYPE_META = {
   BANK: { label: 'Bank Account', icon: Landmark, defaultColor: '#4f46e5' },
   WALLET: { label: 'Digital Wallet', icon: Smartphone, defaultColor: '#0ea5e9' },
   CASH: { label: 'Physical Cash', icon: Banknote, defaultColor: '#10b981' },
+};
+
+const DEPOSIT_KIND_PRESETS = [
+  'Allowance / Family',
+  'Salary',
+  'Freelance',
+  'Gift / Bonus',
+  'Loan Received',
+  'Refund',
+  'Cash Top-Up',
+  'Other',
+];
+
+const WITHDRAW_KIND_PRESETS = [
+  'ATM / Cash Out',
+  'Personal Use',
+  'Family / Support',
+  'Bill / Payment',
+  'Emergency',
+  'Shopping',
+  'Other',
+];
+
+const TYPE_FILTER_OPTIONS = [
+  { value: 'ALL', label: 'All' },
+  { value: 'DEPOSIT', label: 'Deposits' },
+  { value: 'WITHDRAWAL', label: 'Withdrawals' },
+  { value: 'TRANSFER', label: 'Transfers' },
+];
+
+const getLocalMonthKey = (d = new Date()) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+
+const getTxMonthKey = (tx) => {
+  if (tx?.date) {
+    const raw = String(tx.date);
+    if (/^\d{4}-\d{2}/.test(raw)) {
+      return raw.slice(0, 7);
+    }
+    const parsed = new Date(raw);
+    if (!Number.isNaN(parsed.getTime())) {
+      return getLocalMonthKey(parsed);
+    }
+  }
+  if (tx?.createdAt) {
+    const created = new Date(tx.createdAt);
+    if (!Number.isNaN(created.getTime())) {
+      return getLocalMonthKey(created);
+    }
+  }
+  return '';
+};
+
+const formatMonthLabel = (monthKey) => {
+  const [y, m] = String(monthKey).split('-').map(Number);
+  if (!y || !m) return monthKey;
+  return new Date(y, m - 1, 1).toLocaleDateString('en-US', {
+    month: 'long',
+    year: 'numeric',
+  });
+};
+
+const shiftMonthKey = (monthKey, delta) => {
+  const [y, m] = String(monthKey).split('-').map(Number);
+  return getLocalMonthKey(new Date(y, m - 1 + delta, 1));
 };
 
 const formatDateReadable = (val) => {
@@ -70,9 +138,6 @@ export default function Wallets() {
   const extraCashAccounts = cashAccounts.slice(1);
   const walletCards = [...wallets, ...extraCashAccounts];
 
-  const [cashTopUp, setCashTopUp] = useState('');
-  const cashBusy = false;
-
   const [showAddAccount, setShowAddAccount] = useState(false);
   const [name, setName] = useState('');
   const [type, setType] = useState(accountTypes[0].value);
@@ -82,8 +147,15 @@ export default function Wallets() {
 
   const [txModal, setTxModal] = useState(null);
   const [txAmount, setTxAmount] = useState('');
-  const [txDescription, setTxDescription] = useState('');
+  const [txKindPreset, setTxKindPreset] = useState('');
+  const [txCustomKind, setTxCustomKind] = useState('');
+  const [txNote, setTxNote] = useState('');
   const [txError, setTxError] = useState('');
+
+  const currentMonthKey = getLocalMonthKey();
+  const [selectedMonth, setSelectedMonth] = useState(currentMonthKey);
+  const [allMonths, setAllMonths] = useState(false);
+  const [txTypeFilter, setTxTypeFilter] = useState('ALL');
 
   const [showTransfer, setShowTransfer] = useState(false);
   const [fromAccountId, setFromAccountId] = useState('');
@@ -96,20 +168,38 @@ export default function Wallets() {
   const [pageError, setPageError] = useState('');
   const [selectedTransaction, setSelectedTransaction] = useState(null);
 
-  const handleQuickAddCash = (e) => {
-    e.preventDefault();
-    if (!primaryCashAccount) return;
-    const val = Number(cashTopUp);
-    if (!val || val <= 0) return;
-
-    setPageError('');
-    setCashTopUp('');
-    void depositToAccount(primaryCashAccount._id, {
-      amount: val,
-      description: 'Cash top-up',
-      fundSource: 'allowance',
+  const filteredTransactions = useMemo(() => {
+    return (accountTransactions || []).filter((tx) => {
+      if (!allMonths && getTxMonthKey(tx) !== selectedMonth) {
+        return false;
+      }
+      if (
+        txTypeFilter !== 'ALL' &&
+        String(tx.type || '').toUpperCase() !== txTypeFilter
+      ) {
+        return false;
+      }
+      return true;
     });
-  };
+  }, [accountTransactions, allMonths, selectedMonth, txTypeFilter]);
+
+  const filteredSummary = useMemo(() => {
+    let inTotal = 0;
+    let outTotal = 0;
+    let transferCount = 0;
+    for (const tx of filteredTransactions) {
+      const t = String(tx.type || '').toUpperCase();
+      if (t === 'DEPOSIT') inTotal += Number(tx.amount || 0);
+      else if (t === 'WITHDRAWAL') outTotal += Number(tx.amount || 0);
+      else if (t === 'TRANSFER') transferCount += 1;
+    }
+    return {
+      count: filteredTransactions.length,
+      inTotal,
+      outTotal,
+      transferCount,
+    };
+  }, [filteredTransactions]);
 
   const handleCreateAccount = (e) => {
     e.preventDefault();
@@ -141,7 +231,9 @@ export default function Wallets() {
   const openTxModal = (mode, account) => {
     setTxError('');
     setTxAmount('');
-    setTxDescription('');
+    setTxKindPreset('');
+    setTxCustomKind('');
+    setTxNote('');
     setTxModal({ mode, account });
   };
 
@@ -162,14 +254,21 @@ export default function Wallets() {
       return;
     }
 
+    const resolvedKind =
+      txKindPreset === 'Other' ? txCustomKind.trim() : txKindPreset;
     const payload = {
       amount: val,
-      description: txDescription,
+      kind: resolvedKind,
+      note: txNote.trim(),
       fundSource: 'allowance',
     };
     const targetId = txModal.account._id;
     const isDepositMode = txModal.mode === 'deposit';
 
+    setTxAmount('');
+    setTxKindPreset('');
+    setTxCustomKind('');
+    setTxNote('');
     setTxModal(null);
     if (isDepositMode) {
       void depositToAccount(targetId, payload);
@@ -303,40 +402,24 @@ export default function Wallets() {
               </div>
             </div>
 
-            <div className="flex flex-col gap-2.5 w-full md:w-auto">
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                <form
-                  onSubmit={handleQuickAddCash}
-                  className="flex items-center gap-2 flex-1 sm:flex-initial"
-                >
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    value={cashTopUp}
-                    onChange={(e) => setCashTopUp(e.target.value)}
-                    placeholder="Add cash (PKR)"
-                    className="flex-1 min-w-0 sm:w-36 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  />
-                  <button
-                    type="submit"
-                    disabled={cashBusy}
-                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-medium transition-colors cursor-pointer shrink-0"
-                  >
-                    {cashBusy && <LoadingSpinner variant="inline" />}
-                    <span>{cashBusy ? 'Adding...' : 'Add Cash'}</span>
-                  </button>
-                </form>
+            <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
+              <button
+                type="button"
+                onClick={() => openTxModal('deposit', primaryCashAccount)}
+                className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium transition-colors cursor-pointer"
+              >
+                <ArrowDownLeft className="w-4 h-4" />
+                <span>Add Cash</span>
+              </button>
 
-                <button
-                  type="button"
-                  onClick={() => openTxModal('withdraw', primaryCashAccount)}
-                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/50 dark:hover:bg-rose-950 text-rose-700 dark:text-rose-300 text-sm font-medium transition-colors cursor-pointer shrink-0"
-                >
-                  <ArrowUpRight className="w-4 h-4" />
-                  <span>Withdraw</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => openTxModal('withdraw', primaryCashAccount)}
+                className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/50 dark:hover:bg-rose-950 text-rose-700 dark:text-rose-300 text-sm font-medium transition-colors cursor-pointer"
+              >
+                <ArrowUpRight className="w-4 h-4" />
+                <span>Withdraw</span>
+              </button>
             </div>
           </div>
         </div>
@@ -450,23 +533,153 @@ export default function Wallets() {
       </div>
 
       {/* Recent Wallet Activity */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 shadow-xs transition-colors duration-200">
-        <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 mb-3.5">
-          Recent Wallet Activity
-        </h2>
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 shadow-xs transition-colors duration-200 space-y-3.5">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            Recent Wallet Activity
+          </h2>
 
-        {accountTransactions.length === 0 ? (
-          <p className="text-sm text-slate-500 dark:text-slate-400 py-6 text-center">
-            No deposits, withdrawals, or transfers yet.
-          </p>
+          {/* Month Switcher + All Months */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setAllMonths(false);
+                  setSelectedMonth((prev) => shiftMonthKey(prev, -1));
+                }}
+                aria-label="Previous month"
+                className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700 transition-colors cursor-pointer"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <span className="px-2 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 whitespace-nowrap">
+                {allMonths ? 'All Months' : formatMonthLabel(selectedMonth)}
+              </span>
+              <button
+                type="button"
+                disabled={allMonths || selectedMonth >= currentMonthKey}
+                onClick={() => {
+                  setAllMonths(false);
+                  setSelectedMonth((prev) => {
+                    const next = shiftMonthKey(prev, 1);
+                    return next > currentMonthKey ? currentMonthKey : next;
+                  });
+                }}
+                aria-label="Next month"
+                className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setAllMonths((prev) => !prev)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+                allMonths
+                  ? 'bg-indigo-600 border-indigo-600 text-white'
+                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
+              }`}
+            >
+              All Months
+            </button>
+          </div>
+        </div>
+
+        {/* Type Filter Chips & Compact Summary */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {TYPE_FILTER_OPTIONS.map((opt) => {
+              const active = txTypeFilter === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setTxTypeFilter(opt.value)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-indigo-600 text-white shadow-xs'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 text-xs tabular-nums">
+            <span className="text-slate-500 dark:text-slate-400">
+              {filteredSummary.count}{' '}
+              {filteredSummary.count === 1 ? 'entry' : 'entries'}
+            </span>
+            <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+              +{formatCurrency(filteredSummary.inTotal)}
+            </span>
+            <span className="font-semibold text-rose-600 dark:text-rose-400">
+              -{formatCurrency(filteredSummary.outTotal)}
+            </span>
+            {filteredSummary.transferCount > 0 && (
+              <span className="text-indigo-600 dark:text-indigo-400 font-medium">
+                {filteredSummary.transferCount}{' '}
+                {filteredSummary.transferCount === 1 ? 'transfer' : 'transfers'}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {filteredTransactions.length === 0 ? (
+          <div className="py-8 text-center space-y-2.5">
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              {allMonths
+                ? 'No matching wallet transactions found.'
+                : `No transactions in ${formatMonthLabel(selectedMonth)}.`}
+            </p>
+            <div className="flex items-center justify-center gap-2">
+              {!allMonths && (
+                <button
+                  type="button"
+                  onClick={() => setAllMonths(true)}
+                  className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
+                >
+                  Show All Months
+                </button>
+              )}
+              {txTypeFilter !== 'ALL' && (
+                <button
+                  type="button"
+                  onClick={() => setTxTypeFilter('ALL')}
+                  className="px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-950 text-xs font-medium text-indigo-700 dark:text-indigo-300 transition-colors cursor-pointer"
+                >
+                  Clear Type Filter
+                </button>
+              )}
+            </div>
+          </div>
         ) : (
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
-            {accountTransactions.map((tx) => {
-              const isDeposit = tx.type === 'DEPOSIT';
-              const isTransfer = tx.type === 'TRANSFER';
+            {filteredTransactions.map((tx) => {
+              const txType = String(tx.type || '').toUpperCase();
+              const isDeposit = txType === 'DEPOSIT';
+              const isTransfer = txType === 'TRANSFER';
               const fromName = tx.accountId?.name || 'Account';
               const toName = tx.toAccountId?.name || 'Account';
-              const dateStr = tx.date ? String(tx.date).split('T')[0] : '';
+              const dateStr = formatDateReadable(tx.date);
+              const kindText = typeof tx.kind === 'string' ? tx.kind.trim() : '';
+              const noteText = typeof tx.note === 'string' ? tx.note.trim() : '';
+              const defaultLabel = isDeposit
+                ? 'Deposit'
+                : isTransfer
+                  ? 'Transfer'
+                  : 'Withdrawal';
+              const subtitleText = [
+                noteText || (!kindText ? defaultLabel : ''),
+                dateStr,
+                tx.time || '',
+              ]
+                .filter(Boolean)
+                .join(' · ');
 
               return (
                 <div
@@ -493,15 +706,26 @@ export default function Wallets() {
                       )}
                     </div>
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2 min-w-0">
+                      <div className="flex items-center gap-2 min-w-0 flex-wrap">
                         <p className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
                           {isTransfer ? `${fromName} → ${toName}` : fromName}
                         </p>
-                        {!isTransfer && <FundSourceBadge fundSource={tx.fundSource} />}
+                        {kindText && (
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0 ${
+                              isDeposit
+                                ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                : isTransfer
+                                  ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                                  : 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                            }`}
+                          >
+                            {kindText}
+                          </span>
+                        )}
                       </div>
                       <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">
-                        {tx.description || tx.type} &middot; {dateStr}
-                        {tx.time ? ` · ${tx.time}` : ''}
+                        {subtitleText}
                       </p>
                     </div>
                   </div>
@@ -685,17 +909,77 @@ export default function Wallets() {
               </div>
 
               <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                  {txModal.mode === 'deposit'
+                    ? 'Deposit Type (optional)'
+                    : 'Withdraw Type (optional)'}
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {(txModal.mode === 'deposit'
+                    ? DEPOSIT_KIND_PRESETS
+                    : WITHDRAW_KIND_PRESETS
+                  ).map((preset) => {
+                    const active = txKindPreset === preset;
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() =>
+                          setTxKindPreset((prev) => (prev === preset ? '' : preset))
+                        }
+                        className={`px-2.5 py-1.5 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
+                          active
+                            ? txModal.mode === 'deposit'
+                              ? 'bg-emerald-600 border-emerald-600 text-white'
+                              : 'bg-rose-600 border-rose-600 text-white'
+                            : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
+                        }`}
+                      >
+                        {preset}
+                      </button>
+                    );
+                  })}
+                </div>
+                {txKindPreset === 'Other' && (
+                  <input
+                    type="text"
+                    value={txCustomKind}
+                    onChange={(e) => setTxCustomKind(e.target.value)}
+                    placeholder={
+                      txModal.mode === 'deposit'
+                        ? 'e.g., Bike sale, Side gig'
+                        : 'e.g., Hostel fee, Given to brother'
+                    }
+                    className="mt-2 w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                )}
+              </div>
+
+              <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                   Note (optional)
                 </label>
                 <input
                   type="text"
-                  value={txDescription}
-                  onChange={(e) => setTxDescription(e.target.value)}
-                  placeholder="e.g., Salary or ATM withdrawal"
+                  value={txNote}
+                  onChange={(e) => setTxNote(e.target.value)}
+                  placeholder={
+                    txModal.mode === 'deposit'
+                      ? 'e.g., Extra money from papa, client payment'
+                      : 'e.g., ATM withdrawal, given to home'
+                  }
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
+
+              {txModal.mode === 'withdraw' && (
+                <div className="flex items-start gap-2 rounded-xl bg-amber-50/80 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-800/50 px-3 py-2.5 text-xs text-amber-800 dark:text-amber-300">
+                  <Info className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>
+                    Withdrawing reduces Current Month Money (not counted as You Spent).
+                  </span>
+                </div>
+              )}
 
               <div className="pt-2 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
                 <button
