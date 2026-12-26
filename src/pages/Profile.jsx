@@ -13,6 +13,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import LoadingSpinner from '../components/LoadingSpinner';
+import UserAvatar from '../components/UserAvatar';
 import { useExpense } from '../context/ExpenseContext';
 import { useTheme } from '../context/ThemeContext';
 
@@ -31,12 +32,6 @@ export default function Profile() {
   } = useExpense();
 
   const [loggingOut, setLoggingOut] = useState(false);
-
-  const initial = (
-    user?.name?.trim()?.[0] ||
-    user?.email?.[0] ||
-    'U'
-  ).toUpperCase();
 
   const netBalance = Number(budgetSummary?.netBalance ?? totalBalance ?? 0);
   const monthlySpent = Number(budgetSummary?.monthlySpent || 0);
@@ -86,14 +81,7 @@ export default function Profile() {
 
       {/* Hero Identity Card */}
       <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 sm:p-7 flex flex-col items-center text-center shadow-xs transition-colors duration-200">
-        <div className="p-1.5 rounded-full bg-indigo-500/15 dark:bg-indigo-400/20">
-          <div className="relative w-[88px] h-[88px] rounded-full bg-indigo-600 dark:bg-indigo-500 flex items-center justify-center text-white text-[34px] font-extrabold shadow-md shadow-indigo-600/25">
-            {initial}
-            <span className="absolute -bottom-1 px-2 py-0.5 rounded-full bg-emerald-500 border-2 border-white dark:border-slate-900 text-[9px] font-bold uppercase tracking-wider text-white">
-              Active
-            </span>
-          </div>
-        </div>
+        <UserAvatar user={user} size={88} ringWidth={3} showActiveDot />
 
         <h2 className="text-[22px] font-bold text-slate-900 dark:text-slate-100 mt-4">
           {user?.name || 'SpendWise User'}

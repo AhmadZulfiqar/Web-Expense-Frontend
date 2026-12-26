@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import LoadingSpinner from './LoadingSpinner';
+import UserAvatar from './UserAvatar';
 import { useExpense } from '../context/ExpenseContext';
 import { useTheme } from '../context/ThemeContext';
 
@@ -43,12 +44,6 @@ export default function Layout({ children }) {
   const isDashboard = pathname === '/';
   const isProfile = pathname === '/profile';
   const [loggingOut, setLoggingOut] = useState(false);
-
-  const userInitial = (
-    user?.name?.trim()?.[0] ||
-    user?.email?.[0] ||
-    'U'
-  ).toUpperCase();
 
   const handleLogout = async () => {
     setLoggingOut(true);
@@ -170,9 +165,7 @@ export default function Layout({ children }) {
                 isProfile ? 'bg-indigo-50/70 dark:bg-indigo-950/40' : ''
               }`}
             >
-              <span className="w-9 h-9 rounded-full bg-indigo-600 dark:bg-indigo-500 text-white text-sm font-bold flex items-center justify-center shrink-0 ring-2 ring-indigo-600/20">
-                {userInitial}
-              </span>
+              <UserAvatar user={user} size={36} ringWidth={2} isActiveRing={isProfile} />
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-slate-800 dark:text-slate-100 truncate">
                   {user?.name || 'Guest User'}
@@ -239,13 +232,9 @@ export default function Layout({ children }) {
             to="/profile"
             aria-label="Open profile"
             title="Profile"
-            className={`w-9 h-9 rounded-full bg-indigo-600 dark:bg-indigo-500 text-white text-[15px] font-bold flex items-center justify-center shrink-0 transition-transform active:scale-95 ${
-              isProfile
-                ? 'ring-2 ring-indigo-400 ring-offset-2 ring-offset-white dark:ring-offset-slate-900'
-                : 'ring-2 ring-indigo-600/25'
-            }`}
+            className="inline-flex shrink-0 transition-transform active:scale-95"
           >
-            {userInitial}
+            <UserAvatar user={user} size={36} ringWidth={2} isActiveRing={isProfile} />
           </Link>
         </div>
       </header>
