@@ -1,5 +1,9 @@
 import {
   UtensilsCrossed,
+  Utensils,
+  Users,
+  Briefcase,
+  Home,
   Fuel,
   Zap,
   ShoppingBag,
@@ -15,9 +19,25 @@ const CATEGORY_MAP = {
     icon: UtensilsCrossed,
     style: 'bg-amber-50 text-amber-600 dark:bg-amber-950/50 dark:text-amber-400',
   },
+  'Personal Dining': {
+    icon: Utensils,
+    style: 'bg-orange-50 text-orange-600 dark:bg-orange-950/50 dark:text-orange-400',
+  },
+  'Social Dining': {
+    icon: Users,
+    style: 'bg-pink-50 text-pink-600 dark:bg-pink-950/50 dark:text-pink-400',
+  },
+  'Office Meals (Self)': {
+    icon: Briefcase,
+    style: 'bg-blue-50 text-blue-600 dark:bg-blue-950/50 dark:text-blue-400',
+  },
+  'Office Meals (Family)': {
+    icon: Home,
+    style: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/50 dark:text-emerald-400',
+  },
   Fuel: {
     icon: Fuel,
-    style: 'bg-orange-50 text-orange-600 dark:bg-orange-950/50 dark:text-orange-400',
+    style: 'bg-cyan-50 text-cyan-600 dark:bg-cyan-950/50 dark:text-cyan-400',
   },
   Bills: {
     icon: Zap,
@@ -25,7 +45,7 @@ const CATEGORY_MAP = {
   },
   Shopping: {
     icon: ShoppingBag,
-    style: 'bg-pink-50 text-pink-600 dark:bg-pink-950/50 dark:text-pink-400',
+    style: 'bg-fuchsia-50 text-fuchsia-600 dark:bg-fuchsia-950/50 dark:text-fuchsia-400',
   },
   Transport: {
     icon: CarFront,
@@ -41,7 +61,7 @@ const CATEGORY_MAP = {
   },
   Personal: {
     icon: UserRound,
-    style: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/50 dark:text-emerald-400',
+    style: 'bg-teal-50 text-teal-600 dark:bg-teal-950/50 dark:text-teal-400',
   },
   General: {
     icon: Shapes,

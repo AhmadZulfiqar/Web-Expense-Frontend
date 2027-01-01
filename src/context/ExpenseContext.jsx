@@ -20,6 +20,10 @@ const TOKEN_KEY = 'expense_tracker_token';
 
 const EXPENSE_CATEGORIES = [
   'Food & Dining',
+  'Personal Dining',
+  'Social Dining',
+  'Office Meals (Self)',
+  'Office Meals (Family)',
   'Fuel',
   'Bills',
   'Shopping',

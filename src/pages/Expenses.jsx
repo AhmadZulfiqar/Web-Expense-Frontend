@@ -525,19 +525,31 @@ export default function Expenses() {
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 p-12 text-center">
           <ReceiptText className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto mb-2" />
           <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
-            {!hasCustomDates &&
-            !allTime &&
-            !search.trim() &&
-            categoryFilter === 'ALL' &&
-            accountFilter === 'ALL'
-              ? `No expenses logged for ${monthRange.label}`
-              : 'No expenses found'}
+            {categoryFilter !== 'ALL'
+              ? `No ${categoryFilter} expenses in this period`
+              : !hasCustomDates &&
+                  !allTime &&
+                  !search.trim() &&
+                  accountFilter === 'ALL'
+                ? `No expenses logged for ${monthRange.label}`
+                : 'No expenses found'}
           </p>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            {!hasCustomDates && !allTime
-              ? 'Use the month switcher above or log a new expense.'
-              : 'Try clearing your filters or log a new expense.'}
+            {categoryFilter !== 'ALL'
+              ? 'Clear the category filter to view all categories.'
+              : !hasCustomDates && !allTime
+                ? 'Use the month switcher above or log a new expense.'
+                : 'Try clearing your filters or log a new expense.'}
           </p>
+          {categoryFilter !== 'ALL' && (
+            <button
+              type="button"
+              onClick={() => setCategoryFilter('ALL')}
+              className="mt-3 px-3.5 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-950 text-xs font-medium text-indigo-700 dark:text-indigo-300 transition-colors cursor-pointer"
+            >
+              Clear Category Filter
+            </button>
+          )}
         </div>
       ) : (
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-xs transition-colors duration-200">

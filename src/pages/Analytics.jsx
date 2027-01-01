@@ -24,6 +24,22 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import { useExpense } from '../context/ExpenseContext';
 import { useTheme } from '../context/ThemeContext';
 
+const CATEGORY_COLORS = {
+  'Food & Dining': '#f59e0b',
+  'Personal Dining': '#f97316',
+  'Social Dining': '#ec4899',
+  'Office Meals (Self)': '#2563eb',
+  'Office Meals (Family)': '#10b981',
+  Fuel: '#06b6d4',
+  Bills: '#4f46e5',
+  Shopping: '#c026d3',
+  Transport: '#0ea5e9',
+  Entertainment: '#7c3aed',
+  Health: '#f43f5e',
+  Personal: '#14b8a6',
+  General: '#64748b',
+};
+
 const CHART_COLORS = [
   '#4f46e5',
   '#10b981',
@@ -34,6 +50,9 @@ const CHART_COLORS = [
   '#ec4899',
   '#64748b',
 ];
+
+const getCategoryColor = (category, idx) =>
+  CATEGORY_COLORS[category] || CHART_COLORS[idx % CHART_COLORS.length];
 
 const formatCompactAxis = (val) => {
   if (val >= 1_000_000) return `${(val / 1_000_000).toFixed(1)}M`;
@@ -287,7 +306,7 @@ export default function Analytics() {
                     {summary.byCategory.map((entry, idx) => (
                       <Cell
                         key={entry.category}
-                        fill={CHART_COLORS[idx % CHART_COLORS.length]}
+                        fill={getCategoryColor(entry.category, idx)}
                       />
                     ))}
                   </Pie>
@@ -310,7 +329,7 @@ export default function Analytics() {
                     <span
                       className="w-2.5 h-2.5 rounded-full shrink-0"
                       style={{
-                        backgroundColor: CHART_COLORS[idx % CHART_COLORS.length],
+                        backgroundColor: getCategoryColor(item.category, idx),
                       }}
                     />
                     <span className="truncate">{item.category}</span>
